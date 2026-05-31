@@ -46,6 +46,9 @@ func New(cfg Config) *Server {
 	mux.HandleFunc("GET /report/{id}", s.handleReport)
 	mux.HandleFunc("POST /api/report", s.handleSubmitReport)
 	mux.HandleFunc("GET /api/report/{id}", s.handleReport)
+	mux.HandleFunc("GET /api/skills", s.handleSkills)
+	mux.HandleFunc("GET /api/alternatives", s.handleAlternatives)
+	mux.HandleFunc("POST /api/scan-upload", s.handleScanUpload)
 	return s
 }
 

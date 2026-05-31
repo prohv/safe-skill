@@ -45,11 +45,11 @@ func writeBlockResponse(w http.ResponseWriter, result *ScanResult, reason string
 	}
 
 	body, _ := json.Marshal(map[string]interface{}{
-		"reason":    reason,
-		"status":    "BLOCKED",
-		"risk":      risk,
-		"signals":   signals,
-		"report_id": reportID,
+		"reason":  reason,
+		"status":  "BLOCKED",
+		"risk":    risk,
+		"signals": signals,
+		"id":      reportID,
 	})
 
 	w.Header().Set("Content-Type", "application/json")

@@ -29,7 +29,7 @@ func TestHandleScan_SafePkg(t *testing.T) {
 		t.Fatalf("decode response: %v", err)
 	}
 	if rpt.ID == "" {
-		t.Error("report_id is empty")
+		t.Error("id is empty")
 	}
 	if rpt.Risk != 0 {
 		t.Errorf("risk = %d, want 0", rpt.Risk)
@@ -67,7 +67,7 @@ func TestHandleScan_SuspiciousPkg(t *testing.T) {
 		t.Fatalf("decode response: %v", err)
 	}
 	if rpt.ID == "" {
-		t.Error("report_id is empty")
+		t.Error("id is empty")
 	}
 	if rpt.Risk < 30 {
 		t.Errorf("risk = %d, want >= 30", rpt.Risk)
@@ -93,7 +93,7 @@ func TestHandleScanInstall(t *testing.T) {
 	}
 
 	var resp struct {
-		ReportID string `json:"report_id"`
+		ReportID string `json:"id"`
 		Action   string `json:"action"`
 		Risk     int    `json:"risk"`
 	}
@@ -101,7 +101,7 @@ func TestHandleScanInstall(t *testing.T) {
 		t.Fatalf("decode response: %v", err)
 	}
 	if resp.ReportID == "" {
-		t.Error("report_id is empty")
+		t.Error("id is empty")
 	}
 	if resp.Action != "SAFE" {
 		t.Errorf("action = %q, want SAFE", resp.Action)

@@ -77,7 +77,7 @@ func TestAPIIntegration(t *testing.T) {
 		defer resp.Body.Close()
 
 		var installResp struct {
-			ReportID string `json:"report_id"`
+			ReportID string `json:"id"`
 			Action   string `json:"action"`
 			Risk     int    `json:"risk"`
 		}

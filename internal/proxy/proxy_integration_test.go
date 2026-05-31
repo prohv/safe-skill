@@ -113,8 +113,8 @@ func TestProxyIntegration(t *testing.T) {
 		if !ok || risk < 30 {
 			t.Errorf("expected risk >= 30, got %v", risk)
 		}
-		if body["report_id"] == "" {
-			t.Errorf("expected non-empty report_id")
+		if body["id"] == "" {
+			t.Errorf("expected non-empty id")
 		}
 	})
 

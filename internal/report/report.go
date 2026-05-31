@@ -16,7 +16,7 @@ import (
 var idPattern = regexp.MustCompile(`^[a-f0-9-]{14,36}$`)
 
 type Report struct {
-	ID      string         `json:"report_id"`
+	ID      string         `json:"id"`
 	Risk    int            `json:"risk"`
 	Status  string         `json:"status"`
 	Signals []types.Signal `json:"signals"`

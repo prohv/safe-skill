@@ -356,8 +356,8 @@ func TestWriteBlockResponse(t *testing.T) {
 		if len(signals) != 1 {
 			t.Errorf("signals len = %d, want 1", len(signals))
 		}
-		if body["report_id"] == "" {
-			t.Errorf("report_id should not be empty")
+		if body["id"] == "" {
+			t.Errorf("id should not be empty")
 		}
 	})
 

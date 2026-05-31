@@ -72,7 +72,7 @@ func (s *Server) handleScanInstall(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]interface{}{
-		"report_id": result.Report.ID,
+		"id":     result.Report.ID,
 		"action":    result.Status,
 		"risk":      result.Score,
 	}
@@ -150,4 +150,18 @@ func (s *Server) handleSubmitReport(w http.ResponseWriter, r *http.Request) {
 		"id":  rpt.ID,
 		"url": "/report/" + rpt.ID,
 	})
+}
+
+func (s *Server) handleSkills(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode([]interface{}{})
+}
+
+func (s *Server) handleAlternatives(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode([]interface{}{})
+}
+
+func (s *Server) handleScanUpload(w http.ResponseWriter, r *http.Request) {
+	writeJSONError(w, "not implemented", http.StatusNotImplemented)
 }
