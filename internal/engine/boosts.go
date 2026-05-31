@@ -24,5 +24,8 @@ func ApplyBoosts(signals []types.Signal, score int) int {
 		}
 	}
 
+	if score > 100 {
+		score = 100
+	}
 	return score
 }

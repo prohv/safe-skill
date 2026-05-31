@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"safeskill/internal/proxy"
@@ -31,7 +32,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := proxy.RunScan(req.Path, s.cfg.Workers)
+	result, err := proxy.RunScan(filepath.Clean(req.Path), s.cfg.Workers)
 	if err != nil {
 		writeJSONError(w, fmt.Sprintf("scan error: %v", err), http.StatusInternalServerError)
 		return
@@ -60,7 +61,7 @@ func (s *Server) handleScanInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := proxy.RunScan(req.Path, s.cfg.Workers)
+	result, err := proxy.RunScan(filepath.Clean(req.Path), s.cfg.Workers)
 	if err != nil {
 		writeJSONError(w, fmt.Sprintf("scan error: %v", err), http.StatusInternalServerError)
 		return

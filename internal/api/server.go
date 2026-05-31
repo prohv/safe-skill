@@ -36,8 +36,11 @@ func New(cfg Config) *Server {
 	s := &Server{
 		cfg: cfg,
 		srv: &http.Server{
-			Addr:    fmt.Sprintf(":%d", cfg.Port),
-			Handler: middlewareChain(mux),
+			Addr:         fmt.Sprintf(":%d", cfg.Port),
+			Handler:      middlewareChain(mux),
+			ReadTimeout:  30 * time.Second,
+			WriteTimeout: 60 * time.Second,
+			IdleTimeout:  120 * time.Second,
 		},
 	}
 

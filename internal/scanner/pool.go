@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"bytes"
 	"os"
 	"sync"
 
@@ -24,6 +25,9 @@ type Pool struct {
 func NewPool(workers int, rules []types.Rule) *Pool {
 	if workers < 1 {
 		workers = 4
+	}
+	if workers > 64 {
+		workers = 64
 	}
 	return &Pool{workers: workers, rules: rules}
 }
@@ -60,6 +64,9 @@ func (p *Pool) worker(jobs <-chan Job, results chan<- Result, wg *sync.WaitGroup
 		if err != nil {
 			continue
 		}
+		if isBinary(content) {
+			continue
+		}
 		var signals []types.Signal
 		for _, rule := range p.rules {
 			if matched, msg := rule.Check(string(content)); matched {
@@ -74,4 +81,8 @@ func (p *Pool) worker(jobs <-chan Job, results chan<- Result, wg *sync.WaitGroup
 			results <- Result{Path: job.Path, Signals: signals}
 		}
 	}
+}
+
+func isBinary(content []byte) bool {
+	return bytes.IndexByte(content, 0) != -1
 }

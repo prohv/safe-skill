@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-var sourceExts = map[string]bool{
+var SourceExts = map[string]bool{
 	".js": true, ".mjs": true, ".cjs": true,
 	".ts": true, ".tsx": true,
 	".json": true,
@@ -32,6 +32,9 @@ func WalkWithLimit(root string, maxSize int64) ([]string, error) {
 		if err != nil {
 			return nil
 		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
 		if d.IsDir() && skipDirs[d.Name()] {
 			return filepath.SkipDir
 		}
@@ -39,7 +42,7 @@ func WalkWithLimit(root string, maxSize int64) ([]string, error) {
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(path))
-		if !sourceExts[ext] {
+		if !SourceExts[ext] {
 			return nil
 		}
 		info, err := d.Info()

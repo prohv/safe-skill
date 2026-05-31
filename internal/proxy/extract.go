@@ -63,7 +63,7 @@ func ExtractTarball(r io.Reader, dest string) ([]string, error) {
 				return nil, fmt.Errorf("mkdir parent %s: %w", target, err)
 			}
 
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(hdr.Mode))
+			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(hdr.Mode)&0755)
 			if err != nil {
 				return nil, fmt.Errorf("create %s: %w", target, err)
 			}

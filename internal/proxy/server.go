@@ -49,8 +49,11 @@ func New(cfg Config) (*Server, error) {
 		proxy:       rp,
 		upstreamURL: u,
 		srv: &http.Server{
-			Addr:    fmt.Sprintf(":%d", cfg.Port),
-			Handler: mux,
+			Addr:         fmt.Sprintf(":%d", cfg.Port),
+			Handler:      mux,
+			ReadTimeout:  30 * time.Second,
+			WriteTimeout: 60 * time.Second,
+			IdleTimeout:  120 * time.Second,
 		},
 	}
 

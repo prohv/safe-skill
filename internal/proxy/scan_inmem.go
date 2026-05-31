@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"path/filepath"
+	"strings"
 	"sync"
 
 	"safeskill/internal/engine"
@@ -40,6 +42,11 @@ func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
 		}
 
 		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+
+		ext := strings.ToLower(filepath.Ext(hdr.Name))
+		if !scanner.SourceExts[ext] {
 			continue
 		}
 

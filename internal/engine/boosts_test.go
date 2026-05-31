@@ -31,7 +31,7 @@ func TestApplyBoosts(t *testing.T) {
 			sig("Obfuscation", 20), sig("DynamicEval", 50),
 			sig("NetworkAccess", 30), sig("EnvAccess", 30),
 			sig("ShellExec", 50),
-		), 235},
+		), 100},
 		{"critical overrides all", sigs(sig("ShellExec", 80)), 100},
 	}
 
