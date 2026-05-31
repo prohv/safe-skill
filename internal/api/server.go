@@ -37,13 +37,15 @@ func New(cfg Config) *Server {
 		cfg: cfg,
 		srv: &http.Server{
 			Addr:    fmt.Sprintf(":%d", cfg.Port),
-			Handler: mux,
+			Handler: middlewareChain(mux),
 		},
 	}
 
 	mux.HandleFunc("POST /scan", s.handleScan)
 	mux.HandleFunc("POST /scan-install", s.handleScanInstall)
 	mux.HandleFunc("GET /report/{id}", s.handleReport)
+	mux.HandleFunc("POST /api/report", s.handleSubmitReport)
+	mux.HandleFunc("GET /api/report/{id}", s.handleReport)
 	return s
 }
 
