@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 
 	"safeskill/internal/proxy"
@@ -14,6 +13,7 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Path string `json:"path"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
@@ -30,7 +30,8 @@ func (s *Server) handleScan(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := report.Save(s.cfg.ReportsDir, result.Report); err != nil {
-		log.Printf("api: save report: %v", err)
+		http.Error(w, fmt.Sprintf("failed to save report: %v", err), http.StatusInternalServerError)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -41,6 +42,7 @@ func (s *Server) handleScanInstall(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Path string `json:"path"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
@@ -57,7 +59,8 @@ func (s *Server) handleScanInstall(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := report.Save(s.cfg.ReportsDir, result.Report); err != nil {
-		log.Printf("api: save report: %v", err)
+		http.Error(w, fmt.Sprintf("failed to save report: %v", err), http.StatusInternalServerError)
+		return
 	}
 
 	resp := map[string]interface{}{

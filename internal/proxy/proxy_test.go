@@ -349,8 +349,8 @@ func TestWriteBlockResponse(t *testing.T) {
 		if body["risk"].(float64) != 80 {
 			t.Errorf("risk = %v, want 80", body["risk"])
 		}
-		if body["reason"] != "executes shell" {
-			t.Errorf("reason = %v, want 'executes shell'", body["reason"])
+		if body["reason"] != "1 high signal(s) detected" {
+			t.Errorf("reason = %v, want '1 high signal(s) detected'", body["reason"])
 		}
 		signals := body["signals"].([]interface{})
 		if len(signals) != 1 {

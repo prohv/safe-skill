@@ -7,9 +7,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"safeskill/internal/types"
 )
+
+var idPattern = regexp.MustCompile(`^[a-f0-9-]{14,36}$`)
 
 type Report struct {
 	ID      string         `json:"report_id"`
@@ -49,6 +53,9 @@ func Save(dir string, r *Report) error {
 }
 
 func Load(dir string, id string) (*Report, error) {
+	if !idPattern.MatchString(id) {
+		return nil, fmt.Errorf("load: invalid report id")
+	}
 	data, err := os.ReadFile(filepath.Join(dir, id+".json"))
 	if err != nil {
 		return nil, fmt.Errorf("load: %w", err)
@@ -78,5 +85,31 @@ func summarize(signals []types.Signal) string {
 	if len(signals) == 0 {
 		return "No threats detected"
 	}
-	return signals[0].Message
+	crit, high, med, low := 0, 0, 0, 0
+	for _, s := range signals {
+		switch {
+		case s.Severity >= types.SeverityCritical:
+			crit++
+		case s.Severity >= types.SeverityHigh:
+			high++
+		case s.Severity >= types.SeverityMedium:
+			med++
+		default:
+			low++
+		}
+	}
+	parts := []string{}
+	if crit > 0 {
+		parts = append(parts, fmt.Sprintf("%d critical", crit))
+	}
+	if high > 0 {
+		parts = append(parts, fmt.Sprintf("%d high", high))
+	}
+	if med > 0 {
+		parts = append(parts, fmt.Sprintf("%d medium", med))
+	}
+	if low > 0 {
+		parts = append(parts, fmt.Sprintf("%d low", low))
+	}
+	return strings.Join(parts, ", ") + " signal(s) detected"
 }
