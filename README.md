@@ -181,13 +181,19 @@ safeskill proxy (listening on :8080)
 ```
 safeskill api start → listens on :9090
 
-POST /scan                  POST /scan-install          GET /report/{id}
-  │                           │                           │
-  ├─ Decode {path}            ├─ Decode {path}            ├─ report.Load(dir, id)
-  ├─ proxy.RunScan(path)      ├─ proxy.RunScan(path)      └─ JSON encoded Report
-  ├─ report.Save(report)      ├─ report.Save(report)
-  └─ full Report JSON         └─ compact JSON
-                               {report_id, action, risk}
+POST /scan                  POST /scan-install          GET /report/{id}            POST /api/report
+  │                           │                           │                           │
+  ├─ Decode {path}            ├─ Decode {path}            ├─ report.Load(dir, id)    ├─ Validate {id,risk,status,summary,signals}
+  ├─ proxy.RunScan(path)      ├─ proxy.RunScan(path)      └─ JSON encoded Report     ├─ report.Save(report)
+  ├─ report.Save(report)      ├─ report.Save(report)                                 └─ 201 {id, url}
+  └─ full Report JSON         └─ {id, action, risk}
+
+GET /api/report/{id}         GET /api/skills            GET /api/alternatives       POST /api/scan-upload
+  ├─ alias for /report/{id}   ├─ marketplace stub         ├─ safe alternatives stub   └─ 501 not implemented
+  └─ JSON Report              └─ [] (stub)                └─ [] (stub)
+
+All responses: JSON envelope ("error" key for 4xx/5xx). Middleware: CORS (all origins),
+request logging (method/path/status/duration), panic recovery. Body limit: 1 MB.
 ```
 
 ### 5. Detection Pipeline (Core Components)
@@ -201,22 +207,23 @@ POST /scan                  POST /scan-install          GET /report/{id}
 | `Classify()` | `engine/` | `decision.go:9` | Threshold classification (SAFE/WARNING/BLOCKED) |
 | `Report{}` | `report/` | `report.go:14` | UUID v4 generation, JSON marshaling, disk Save/Load |
 
-### 6. Detection Rules (6 Built-in)
+### 6. Detection Rules (7 Built-in)
 
 | Rule | Severity | Constant | Patterns Detected |
 |------|----------|----------|-------------------|
 | **ShellExec** | 80 (Critical) | `SeverityCritical` | `curl \| sh`, `wget \| bash` |
-| **DynamicEval** | 50 (High) | `SeverityHigh` | `eval(`, `new Function(` |
-| **NetworkAccess** | 30 (Medium) | `SeverityMedium` | `fetch(`, `axios`, `XMLHttpRequest`, `http://` URLs, `require('net')` |
+| **DynamicEval** | 50 (High) | `SeverityHigh` | `eval(`, `new Function(`, indirect eval `[0,eval]`, `global['eval']`, `setTimeout('...')` |
+| **PostinstallHook** | 50 (High) | `SeverityHigh` | `package.json` lifecycle scripts with curl/wget/exec/eval/sh/bash/nc |
+| **NetworkAccess** | 30 (Medium) | `SeverityMedium` | `fetch(`, `axios`, `XMLHttpRequest`, `https.request/get`, `require('http')` |
 | **EnvAccess** | 30 (Medium) | `SeverityMedium` | `process.env`, `os.environ`, `getenv(`, `$ENV{` |
-| **Obfuscation** | 30 (Medium) | `SeverityMedium` | Base64 strings (40+ chars), lines >500 characters |
-| **ChildProcess** | 10 (Low) | `SeverityLow` | `exec(`, `spawn(`, `child_process` |
+| **Obfuscation** | 30 (Medium) | `SeverityMedium` | Base64 strings (40+ chars), lines >500 chars with Shannon entropy >4.5 |
+| **ChildProcess** | 20 (Low) | `SeverityLow*2` | `exec(`, `execSync(`, `spawn(`, `spawnSync(`, `fork(`, `child_process` |
 
 All rules are stateless structs implementing the `types.Rule` interface and registered in `rules.BuiltinRules()` (`internal/rules/registry.go`).
 
 ### 7. Tarball Extraction Safety Guards
 
-Applied during proxy-mode tarball streaming (`internal/proxy/scan_inmem.go`):
+Applied during proxy-mode tarball streaming (`internal/proxy/scan_inmem.go`) and on-disk extraction (`internal/proxy/extract.go`):
 
 | Guard | Limit | Implementation |
 |-------|-------|----------------|
@@ -225,9 +232,16 @@ Applied during proxy-mode tarball streaming (`internal/proxy/scan_inmem.go`):
 | Per-file size limit | 1 MB | `hdr.Size > maxExtractSize` → file skipped |
 | Total extraction limit | 50 MB | Cumulative `totalWritten` tracker rejects overflow |
 | Symlink escape detection | — | Symlink target resolved and checked against root boundary |
-| HTTP client timeout | 30s | `http.Client{Timeout: 30 * time.Second}` on upstream fetch |
+| Symlink skip (scan) | — | `filepath.WalkDir` skips symlinks via `ModeSymlink` check |
+| Binary file detection | — | Null-byte check skips binary files from rule scanning |
+| Extension filter (in-memory) | — | Only source-code extensions processed in tarball scan |
+| File mode sanitization | 0755 mask | Strips setuid/setgid/world-writable bits on Unix extraction |
+| HTTP server timeouts | 30s/60s/120s | Read/Write/Idle timeouts on proxy + API servers |
+| Upstream client | shared pool | Keep-alive, connection pooling (100 idle), TLS session reuse |
 | Response body limit | 100 MB | `io.LimitReader(resp.Body, maxTotalExtract*2)` |
+| Request body limit (API) | 1 MB | `http.MaxBytesReader` on all POST endpoints |
 | Hop-by-hop header strip | 7 headers | `Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Proxy-*` |
+| Worker pool cap | 64 max | `NewPool()` caps goroutine count regardless of config |
 
 ### 8. Caching System
 
@@ -253,10 +267,13 @@ Combination boosts (applied after raw sum):
 Critical override (applied after boosts):
   Any signal with severity ≥ 80    → score = 100 (instant BLOCKED)
 
+Score clamping (final step):
+  Score clamped to 0–100.
+
 Final classification:
    0–29   → SAFE     (green)   — forwarded to npm
   30–69   → WARNING  (yellow)  — forwarded with logged report
-  70+     → BLOCKED  (red)     — HTTP 403, install blocked
+  70–100  → BLOCKED  (red)     — HTTP 403, install blocked
 ```
 
 The scoring pipeline is in `internal/engine/decision.go` and `internal/engine/boosts.go`. Threshold is hardcoded at 70 but overridable via `--threshold` flag or config file.
@@ -387,7 +404,8 @@ cmd/
 internal/
 ├── api/
 │   ├── server.go            # HTTP API server (port 9090, graceful shutdown)
-│   └── handlers.go          # POST /scan, POST /scan-install, GET /report/{id}
+│   ├── handlers.go          # 8 route handlers: scan, report, skills, alternatives, upload
+│   └── middleware.go         # CORS, request logging, panic recovery
 ├── cache/
 │   └── cache.go             # SHA256 tarball hashing, disk cache with TTL pruning
 ├── cli/
@@ -409,12 +427,13 @@ internal/
 │   └── report.go            # Report struct, UUID v4, JSON marshal, Save/Load to disk
 ├── rules/
 │   ├── shell_exec.go        # curl|sh, wget|bash detection (Critical)
-│   ├── dynamic_eval.go      # eval(), new Function() detection (High)
-│   ├── network.go           # fetch, axios, XMLHttpRequest, URL detection (Medium)
+│   ├── dynamic_eval.go      # eval(), new Function(), indirect eval detection (High)
+│   ├── postinstall.go       # lifecycle script parsing (High)
+│   ├── network.go           # fetch, axios, https.request, XHR detection (Medium)
 │   ├── env_access.go        # process.env, os.environ detection (Medium)
-│   ├── obfuscation.go       # base64, long line detection (Medium)
-│   ├── child_process.go     # exec(), spawn() detection (Low)
-│   └── registry.go          # BuiltinRules() — returns all 6 rule instances
+│   ├── obfuscation.go       # base64, high-entropy long line detection (Medium)
+│   ├── child_process.go     # exec(), spawn(), fork(), execSync() detection (Low)
+│   └── registry.go          # BuiltinRules() — returns all 7 rule instances
 ├── scanner/
 │   ├── traversal.go         # Walk() — recursive dir walk with ext filter, skip dirs, size limit
 │   ├── pool.go              # Pool — concurrent worker pool (buffered channels, WaitGroup)
@@ -457,13 +476,26 @@ patterns: []string{
 
 ### DynamicEval (Severity: 50 — High)
 
-Detects dynamic code evaluation:
+Detects dynamic code evaluation including indirect and timer-based eval:
 
 ```go
 patterns: []string{
     `\beval\s*\(`,
     `new\s+Function\s*\(`,
+    `\[\s*['"]eval['"]\s*\]`,
+    `\(\s*0\s*,\s*eval\s*\)`,
+    `setTimeout\s*\(\s*['"]`,
+    `setInterval\s*\(\s*['"]`,
 }
+```
+
+### PostinstallHook (Severity: 50 — High) — NEW
+
+Detects suspicious commands in npm lifecycle scripts:
+
+```go
+// Parses package.json, checks scripts.postinstall/preinstall/install
+// for: curl, wget, exec, eval, sh, bash, nc, ncat, .exe
 ```
 
 ### NetworkAccess (Severity: 30 — Medium)
@@ -475,7 +507,7 @@ patterns: []string{
     `\bfetch\s*\(`,
     `\baxios\b`,
     `XMLHttpRequest`,
-    `https?://[^\s"'\)]+`,
+    `https?\.(?:request|get)\s*\(`,
     `require\(['"]https?`,
     `require\(['"]net['"]`,
 }
@@ -500,15 +532,22 @@ Detects obfuscated payloads:
 
 ```go
 - base64 strings ≥ 40 characters   → regex: [A-Za-z0-9+/]{40,}={0,2}
-- single lines > 500 characters    → line length check
+- single lines > 500 characters    → must also exceed Shannon entropy threshold of 4.5
 ```
 
-### ChildProcess (Severity: 10 — Low)
+### ChildProcess (Severity: 20 — Low)
 
 Detects child process spawning — primarily a telemetry signal:
 
 ```go
-patterns: []string{`\bexec\s*\(`, `\bspawn\s*\(`, `child_process`}
+patterns: []string{
+    `\bexec\s*\(`,
+    `\bexecSync\s*\(`,
+    `\bspawn\s*\(`,
+    `\bspawnSync\s*\(`,
+    `\bfork\s*\(`,
+    `child_process`,
+}
 ```
 
 ## Rule Authoring
@@ -539,6 +578,7 @@ func BuiltinRules() []types.Rule {
         EnvAccessRule{},
         ObfuscationRule{},
         ChildProcessRule{},
+        PostinstallHookRule{},
         MyRule{},  // <-- add your custom rule
     }
 }

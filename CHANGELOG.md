@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.0.5] — 2026-05-31
+
+### Added
+- `POST /api/report` — CLI submits pre-computed scan reports, returns `201 {id, url}`
+- `GET /api/report/{id}` — alias for `/report/{id}` under API prefix
+- `GET /api/skills`, `GET /api/alternatives`, `POST /api/scan-upload` — stubs
+- CORS middleware (all origins, GET/POST/OPTIONS)
+- Request logging middleware (method, path, status, duration)
+- Panic recovery middleware (returns JSON 500 on crash)
+- `PostinstallHookRule` — parses `package.json` lifecycle scripts (Severity 50)
+
+### Security
+- HTTP read/write/idle timeouts on proxy and API servers (30s/60s/120s)
+- Worker pool capped at max 64 goroutines
+- Score clamped to 0–100 after boosts (was unbounded above 100)
+- `crypto/rand.Read` error handled in UUID generation (panics on entropy exhaustion)
+- Unix file mode sanitized on tar extraction (strips setuid/setgid with `&0755`)
+- Symlinks skipped during `filepath.WalkDir` (prevents `/etc/shadow` leaks)
+- Binary file detection (null-byte check) in scanner pool worker
+- Extension filter applied in in-memory tarball scan
+- Path traversal validation on `report.Load()` — rejects non-UUID IDs
+- Request body size limit (1 MB) on all API POST endpoints
+- Save failures now return HTTP 500 (was silently logged to stderr)
+- Structured JSON error envelope on all API responses (`{"error": "..."}`)
+
+### Rules
+- **NetworkAccess**: removed bare `https?://` false-positive pattern; added `https.request`/`https.get`
+- **Obfuscation**: Shannon entropy >4.5 required before flagging long lines (>500 chars)
+- **ChildProcess**: added `fork()`, `execSync()`, `spawnSync()` patterns
+- **DynamicEval**: added indirect eval `[0,eval]`, computed property `['eval']`, `setTimeout('...')`, `setInterval('...')`
+
+### Changed
+- `summarize()` aggregates by severity count (e.g. "2 critical, 1 high signal(s) detected")
+- Shared HTTP client with connection pooling for proxy upstream (keep-alive, 100 idle connections, TLS session reuse)
+- JSON field normalization: `report_id` → `id` across all structures and responses
+- `report.Save()` errors propagate to API response (was silently logged)
+
+### Fixed
+- Report ID validation prevents directory traversal in `report.Load()`
+- Test updated for new summarize output and score clamping
+
 ## [0.0.4-alpha] — 2026-05-27
 
 ### Fixed
