@@ -10,5 +10,6 @@ func BuiltinRules() []types.Rule {
 		EnvAccessRule{},
 		ObfuscationRule{},
 		ChildProcessRule{},
+		PostinstallHookRule{},
 	}
 }

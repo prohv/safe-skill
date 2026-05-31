@@ -15,6 +15,9 @@ func (r ChildProcessRule) Check(content string) (bool, string) {
 	patterns := []string{
 		`\bexec\s*\(`,
 		`\bspawn\s*\(`,
+		`\bfork\s*\(`,
+		`\bexecSync\s*\(`,
+		`\bspawnSync\s*\(`,
 		`child_process`,
 	}
 	for _, p := range patterns {

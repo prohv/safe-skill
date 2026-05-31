@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"math"
 	"regexp"
 	"strings"
 
@@ -18,10 +19,27 @@ func (r ObfuscationRule) Check(content string) (bool, string) {
 	}
 
 	for _, line := range strings.Split(content, "\n") {
-		if len(line) > 500 {
+		if len(line) > 500 && entropy(line) > 4.5 {
 			return true, "contains heavily obfuscated lines"
 		}
 	}
 
 	return false, ""
+}
+
+func entropy(s string) float64 {
+	if len(s) == 0 {
+		return 0
+	}
+	counts := make(map[rune]int)
+	for _, r := range s {
+		counts[r]++
+	}
+	var e float64
+	n := float64(len(s))
+	for _, c := range counts {
+		f := float64(c) / n
+		e -= f * math.Log2(f)
+	}
+	return e
 }

@@ -16,7 +16,7 @@ func (r NetworkRule) Check(content string) (bool, string) {
 		`\bfetch\s*\(`,
 		`\baxios\b`,
 		`XMLHttpRequest`,
-		`https?://[^\s"'\)]+`,
+		`https?\.(?:request|get)\s*\(`,
 		`require\(['"]https?`,
 		`require\(['"]net['"]`,
 	}
