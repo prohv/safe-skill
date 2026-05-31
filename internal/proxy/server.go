@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -32,6 +33,7 @@ type Server struct {
 	proxy       *httputil.ReverseProxy
 	upstreamURL *url.URL
 	cc          *cache.Cache
+	client      *http.Client
 }
 
 func New(cfg Config) (*Server, error) {
@@ -48,6 +50,19 @@ func New(cfg Config) (*Server, error) {
 		cfg:         cfg,
 		proxy:       rp,
 		upstreamURL: u,
+		client: &http.Client{
+			Transport: &http.Transport{
+				DialContext: (&net.Dialer{
+					Timeout:   10 * time.Second,
+					KeepAlive: 30 * time.Second,
+				}).DialContext,
+				MaxIdleConns:          100,
+				IdleConnTimeout:       90 * time.Second,
+				TLSHandshakeTimeout:   10 * time.Second,
+				ExpectContinueTimeout: 1 * time.Second,
+			},
+			Timeout: 30 * time.Second,
+		},
 		srv: &http.Server{
 			Addr:         fmt.Sprintf(":%d", cfg.Port),
 			Handler:      mux,
@@ -121,7 +136,7 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		http.Error(w, "upstream error", http.StatusBadGateway)
 		return
