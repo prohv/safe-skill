@@ -105,7 +105,7 @@ func TestAPIIntegration(t *testing.T) {
 	})
 
 	t.Run("report not found", func(t *testing.T) {
-		resp, err := http.Get(ts.URL + "/report/nonexistent")
+		resp, err := http.Get(ts.URL + "/report/00000000-0000-4000-8000-000000000000")
 		if err != nil {
 			t.Fatalf("GET error: %v", err)
 		}
@@ -113,6 +113,18 @@ func TestAPIIntegration(t *testing.T) {
 
 		if resp.StatusCode != http.StatusNotFound {
 			t.Errorf("status = %d, want 404", resp.StatusCode)
+		}
+	})
+
+	t.Run("report invalid id rejected", func(t *testing.T) {
+		resp, err := http.Get(ts.URL + "/report/nonexistent")
+		if err != nil {
+			t.Fatalf("GET error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("status = %d, want 400", resp.StatusCode)
 		}
 	})
 

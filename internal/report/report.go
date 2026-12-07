@@ -4,12 +4,42 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"safeskill/internal/types"
 )
+
+var (
+	// ErrInvalidID is returned when a report ID fails UUID v4 validation.
+	ErrInvalidID = errors.New("invalid report id")
+	idPattern    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+)
+
+// ValidID reports whether id is a canonical lowercase UUID v4 string.
+func ValidID(id string) bool {
+	return idPattern.MatchString(id)
+}
+
+func safeReportPath(dir, id string) (string, error) {
+	if !ValidID(id) {
+		return "", ErrInvalidID
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	target := filepath.Join(absDir, id+".json")
+	rel, err := filepath.Rel(absDir, target)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", ErrInvalidID
+	}
+	return target, nil
+}
 
 type Report struct {
 	ID      string         `json:"report_id"`
@@ -38,6 +68,13 @@ func (r *Report) JSON() (string, error) {
 }
 
 func Save(dir string, r *Report) error {
+	if r == nil {
+		return errors.New("save: nil report")
+	}
+	target, err := safeReportPath(dir, r.ID)
+	if err != nil {
+		return fmt.Errorf("save: %w", err)
+	}
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return fmt.Errorf("save: %w", err)
 	}
@@ -45,11 +82,15 @@ func Save(dir string, r *Report) error {
 	if err != nil {
 		return fmt.Errorf("save: %w", err)
 	}
-	return os.WriteFile(filepath.Join(dir, r.ID+".json"), data, 0644)
+	return os.WriteFile(target, data, 0644)
 }
 
 func Load(dir string, id string) (*Report, error) {
-	data, err := os.ReadFile(filepath.Join(dir, id+".json"))
+	target, err := safeReportPath(dir, id)
+	if err != nil {
+		return nil, fmt.Errorf("load: %w", err)
+	}
+	data, err := os.ReadFile(target)
 	if err != nil {
 		return nil, fmt.Errorf("load: %w", err)
 	}

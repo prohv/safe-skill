@@ -1,6 +1,7 @@
 package report
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,8 +50,46 @@ func TestSaveLoad(t *testing.T) {
 
 func TestLoadNotFound(t *testing.T) {
 	dir := t.TempDir()
-	_, err := Load(dir, "nonexistent")
+	_, err := Load(dir, "00000000-0000-4000-8000-000000000000")
 	if err == nil {
 		t.Fatal("expected error for nonexistent report")
+	}
+}
+
+func TestSaveLoad_RejectsTraversalAndInvalidIDs(t *testing.T) {
+	base := t.TempDir()
+	reportsDir := filepath.Join(base, "reports")
+	if err := os.MkdirAll(reportsDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	outsideFile := filepath.Join(base, "secret.json")
+	if err := os.WriteFile(outsideFile, []byte(`{"report_id":"secret"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	badIDs := []string{
+		"",
+		"nonexistent",
+		"../secret",
+		`..\secret`,
+		"../../etc/passwd",
+		"00000000-0000-4000-8000-000000000000/../../secret",
+		"00000000-0000-1000-8000-000000000000", // not v4
+		"00000000-0000-4000-8000-00000000000G", // non-hex
+	}
+
+	for _, id := range badIDs {
+		if err := Save(reportsDir, &Report{ID: id}); !errors.Is(err, ErrInvalidID) {
+			t.Errorf("Save(%q) err = %v, want ErrInvalidID", id, err)
+		}
+		if _, err := Load(reportsDir, id); !errors.Is(err, ErrInvalidID) {
+			t.Errorf("Load(%q) err = %v, want ErrInvalidID", id, err)
+		}
+	}
+
+	// Ensure outsideFile was not overwritten.
+	data, err := os.ReadFile(outsideFile)
+	if err != nil || string(data) != `{"report_id":"secret"}` {
+		t.Fatalf("outside file modified or unreadable: %v %q", err, string(data))
 	}
 }

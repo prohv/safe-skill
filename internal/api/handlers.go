@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -76,9 +77,17 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "report id required", http.StatusBadRequest)
 		return
 	}
+	if !report.ValidID(id) {
+		http.Error(w, "invalid report id", http.StatusBadRequest)
+		return
+	}
 
 	rpt, err := report.Load(s.cfg.ReportsDir, id)
 	if err != nil {
+		if errors.Is(err, report.ErrInvalidID) {
+			http.Error(w, "invalid report id", http.StatusBadRequest)
+			return
+		}
 		http.Error(w, "report not found", http.StatusNotFound)
 		return
 	}

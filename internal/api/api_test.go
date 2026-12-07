@@ -142,8 +142,9 @@ func TestHandleReport_Found(t *testing.T) {
 func TestHandleReport_NotFound(t *testing.T) {
 	srv := New(Config{ReportsDir: t.TempDir(), Workers: 2})
 
-	req := httptest.NewRequest("GET", "/report/nonexistent", nil)
-	req.SetPathValue("id", "nonexistent")
+	missingID := "00000000-0000-4000-8000-000000000000"
+	req := httptest.NewRequest("GET", "/report/"+missingID, nil)
+	req.SetPathValue("id", missingID)
 	rec := httptest.NewRecorder()
 
 	srv.handleReport(rec, req)
@@ -155,6 +156,22 @@ func TestHandleReport_NotFound(t *testing.T) {
 	body, _ := io.ReadAll(rec.Body)
 	if !strings.Contains(string(body), "not found") {
 		t.Errorf("body = %q, want 'not found'", string(body))
+	}
+}
+
+func TestHandleReport_InvalidID(t *testing.T) {
+	srv := New(Config{ReportsDir: t.TempDir(), Workers: 2})
+
+	for _, id := range []string{"nonexistent", "../secret", `..\secret`, "a/b"} {
+		req := httptest.NewRequest("GET", "/report/"+id, nil)
+		req.SetPathValue("id", id)
+		rec := httptest.NewRecorder()
+
+		srv.handleReport(rec, req)
+
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("id=%q status = %d, want 400", id, rec.Code)
+		}
 	}
 }
 
