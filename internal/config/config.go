@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"time"
 )
@@ -32,10 +33,16 @@ func Load(path string) (*FileConfig, error) {
 	return &cfg, nil
 }
 
-func (c *FileConfig) CacheTTL() time.Duration {
-	if !c.Cache.Enabled {
-		return 0
+func (c *FileConfig) CacheTTL() (time.Duration, error) {
+	if !c.Cache.Enabled || c.Cache.TTL == "" || c.Cache.TTL == "0" {
+		return 0, nil
 	}
-	d, _ := time.ParseDuration(c.Cache.TTL)
-	return d
+	d, err := time.ParseDuration(c.Cache.TTL)
+	if err != nil {
+		return 0, fmt.Errorf("invalid cache.ttl %q: %w", c.Cache.TTL, err)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("invalid cache.ttl %q: must be non-negative", c.Cache.TTL)
+	}
+	return d, nil
 }

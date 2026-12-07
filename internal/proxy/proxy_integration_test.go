@@ -189,7 +189,7 @@ func TestProxyIntegration_UpstreamError(t *testing.T) {
 		}
 	})
 
-	t.Run("wrong content type despite tgz URL", func(t *testing.T) {
+	t.Run("wrong content type despite tgz URL blocks by default", func(t *testing.T) {
 		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/plain")
 			w.Write([]byte(`{"name":"pkg"}`))
@@ -213,8 +213,38 @@ func TestProxyIntegration_UpstreamError(t *testing.T) {
 		}
 		defer resp.Body.Close()
 
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("expected 403 (fail-closed on content-type mismatch), got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("wrong content type allowed when AllowUnknownType set", func(t *testing.T) {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain")
+			w.Write([]byte(`{"name":"pkg"}`))
+		}))
+		defer upstream.Close()
+
+		srv, err := New(Config{
+			Upstream:         upstream.URL,
+			Workers:          2,
+			AllowUnknownType: true,
+		})
+		if err != nil {
+			t.Fatalf("New() error: %v", err)
+		}
+
+		proxyServer := httptest.NewServer(srv)
+		defer proxyServer.Close()
+
+		resp, err := http.Get(proxyServer.URL + "/pkg/-/pkg-1.0.0.tgz")
+		if err != nil {
+			t.Fatalf("GET error: %v", err)
+		}
+		defer resp.Body.Close()
+
 		if resp.StatusCode != http.StatusOK {
-			t.Errorf("expected 200 (passthrough for non-tarball content), got %d", resp.StatusCode)
+			t.Errorf("expected 200 when AllowUnknownType=true, got %d", resp.StatusCode)
 		}
 
 		body, _ := io.ReadAll(resp.Body)

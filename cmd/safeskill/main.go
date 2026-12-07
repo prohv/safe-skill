@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -73,6 +74,10 @@ func runScan(args []string) {
 
 	pool := scanner.NewPool(*workers, rules.BuiltinRules())
 	results := pool.Run(files)
+	if err := scanner.CollectErrors(results); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
 	signals, score := scanner.Aggregate(results)
 	score = engine.ApplyBoosts(signals, score)
 	status := engine.Classify(score)
@@ -126,7 +131,10 @@ func runProxy(args []string) {
 }
 
 func newProxyServer(args []string) (*proxy.Server, error) {
-	fileCfg, _ := config.Load(".safeskill/config.json")
+	fileCfg, err := config.Load(".safeskill/config.json")
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("load config: %w", err)
+	}
 
 	defaultPort := 8080
 	defaultUpstream := "https://registry.npmjs.org"
@@ -148,7 +156,11 @@ func newProxyServer(args []string) (*proxy.Server, error) {
 			defaultWorkers = fileCfg.Workers
 		}
 		if fileCfg.Cache.TTL != "" {
-			defaultCacheTTL = fileCfg.CacheTTL()
+			ttl, err := fileCfg.CacheTTL()
+			if err != nil {
+				return nil, fmt.Errorf("config: %w", err)
+			}
+			defaultCacheTTL = ttl
 		}
 	}
 
@@ -158,15 +170,17 @@ func newProxyServer(args []string) (*proxy.Server, error) {
 	upstream := fs.String("upstream", defaultUpstream, "upstream npm registry URL")
 	threshold := fs.Int("threshold", defaultThreshold, "override block threshold (0 = use engine default 70)")
 	workers := fs.Int("workers", defaultWorkers, "number of scan workers")
+	allowUnknownType := fs.Bool("allow-unknown-type", false, "allow tarball URLs with unrecognized Content-Type without scanning (insecure)")
 	fs.Parse(args)
 
 	return proxy.New(proxy.Config{
-		Host:      *host,
-		Port:      *port,
-		Upstream:  *upstream,
-		Workers:   *workers,
-		Threshold: *threshold,
-		CacheTTL:  defaultCacheTTL,
+		Host:             *host,
+		Port:             *port,
+		Upstream:         *upstream,
+		Workers:          *workers,
+		Threshold:        *threshold,
+		CacheTTL:         defaultCacheTTL,
+		AllowUnknownType: *allowUnknownType,
 	})
 }
 

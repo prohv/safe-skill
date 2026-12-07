@@ -77,6 +77,43 @@ func TestWalk_ManyFiles(t *testing.T) {
 	}
 }
 
+func TestWalkDetailed_ErrorsAndSkippedCounts(t *testing.T) {
+	t.Run("nonexistent root returns error", func(t *testing.T) {
+		_, stats, err := WalkDetailed(filepath.Join(t.TempDir(), "missing"), 1<<20)
+		if err == nil {
+			t.Fatal("expected error for missing directory")
+		}
+		if stats.ErrorCount == 0 {
+			t.Errorf("expected ErrorCount > 0, got 0")
+		}
+	})
+
+	t.Run("counts oversized skipped files", func(t *testing.T) {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "small.js"), []byte("ok"), 0644)
+		os.WriteFile(filepath.Join(dir, "big.js"), make([]byte, 200), 0644)
+
+		files, stats, err := WalkDetailed(dir, 100)
+		if err != nil {
+			t.Fatalf("WalkDetailed() error: %v", err)
+		}
+		if len(files) != 1 {
+			t.Errorf("files = %d, want 1", len(files))
+		}
+		if stats.OversizedSkipped != 1 {
+			t.Errorf("OversizedSkipped = %d, want 1", stats.OversizedSkipped)
+		}
+	})
+}
+
+func TestPool_CollectErrors(t *testing.T) {
+	pool := NewPool(2, rules.BuiltinRules())
+	results := pool.Run([]string{filepath.Join(t.TempDir(), "missing.js")})
+	if err := CollectErrors(results); err == nil {
+		t.Fatal("expected CollectErrors to report missing file read error")
+	}
+}
+
 func BenchmarkWalk(b *testing.B) {
 	root := filepath.Join("..", "..", "testdata", "suspicious-pkg")
 	for i := 0; i < b.N; i++ {

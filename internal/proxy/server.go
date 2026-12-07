@@ -21,12 +21,13 @@ import (
 )
 
 type Config struct {
-	Host      string
-	Port      int
-	Upstream  string
-	Workers   int
-	Threshold int
-	CacheTTL  time.Duration
+	Host             string
+	Port             int
+	Upstream         string
+	Workers          int
+	Threshold        int
+	CacheTTL         time.Duration
+	AllowUnknownType bool
 }
 
 type Server struct {
@@ -154,8 +155,18 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK || !isTarballContent(resp) {
+	if resp.StatusCode != http.StatusOK {
 		writeAllowResponse(w, resp.StatusCode, resp.Header, resp.Body)
+		return
+	}
+	if !isTarballContent(resp) {
+		if s.cfg.AllowUnknownType {
+			writeAllowResponse(w, resp.StatusCode, resp.Header, resp.Body)
+			return
+		}
+		pkgName := packageNameFromURL(r.URL.Path)
+		LogIntercept(pkgName, "BLOCKED", 100, 0)
+		writeBlockResponse(w, nil, fmt.Sprintf("unexpected content-type %q for tarball URL", resp.Header.Get("Content-Type")))
 		return
 	}
 

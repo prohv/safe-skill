@@ -9,29 +9,34 @@ import (
 )
 
 type ScanResult struct {
-	Signals []types.Signal
-	Score   int
-	Status  string
-	Report  *report.Report
+	Signals   []types.Signal
+	Score     int
+	Status    string
+	Report    *report.Report
+	WalkStats scanner.WalkStats
 }
 
 func RunScan(dir string, workers int) (*ScanResult, error) {
-	files, err := scanner.Walk(dir)
+	files, stats, err := scanner.WalkDetailed(dir, 1<<20)
 	if err != nil {
 		return nil, err
 	}
 
 	pool := scanner.NewPool(workers, rules.BuiltinRules())
 	results := pool.Run(files)
+	if err := scanner.CollectErrors(results); err != nil {
+		return nil, err
+	}
 	signals, score := scanner.Aggregate(results)
 	score = engine.ApplyBoosts(signals, score)
 	status := engine.Classify(score)
 	r := report.New(signals, score, status)
 
 	return &ScanResult{
-		Signals: signals,
-		Score:   score,
-		Status:  status,
-		Report:  r,
+		Signals:   signals,
+		Score:     score,
+		Status:    status,
+		Report:    r,
+		WalkStats: stats,
 	}, nil
 }

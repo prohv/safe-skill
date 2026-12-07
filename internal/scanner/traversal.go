@@ -22,14 +22,32 @@ var skipDirs = map[string]bool{
 
 const defaultMaxSize = 1 << 20
 
+// WalkStats records files skipped or errored during directory traversal.
+type WalkStats struct {
+	SymlinksSkipped  int `json:"symlinks_skipped,omitempty"`
+	OversizedSkipped int `json:"oversized_skipped,omitempty"`
+	ErrorCount       int `json:"error_count,omitempty"`
+}
+
 func Walk(root string) ([]string, error) {
 	return WalkWithLimit(root, defaultMaxSize)
 }
 
 func WalkWithLimit(root string, maxSize int64) ([]string, error) {
+	files, _, err := WalkDetailed(root, maxSize)
+	return files, err
+}
+
+func WalkDetailed(root string, maxSize int64) ([]string, WalkStats, error) {
 	var files []string
+	var stats WalkStats
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
+			stats.ErrorCount++
+			return err
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			stats.SymlinksSkipped++
 			return nil
 		}
 		if d.IsDir() && skipDirs[d.Name()] {
@@ -43,11 +61,16 @@ func WalkWithLimit(root string, maxSize int64) ([]string, error) {
 			return nil
 		}
 		info, err := d.Info()
-		if err != nil || info.Size() > maxSize {
+		if err != nil {
+			stats.ErrorCount++
+			return err
+		}
+		if info.Size() > maxSize {
+			stats.OversizedSkipped++
 			return nil
 		}
 		files = append(files, path)
 		return nil
 	})
-	return files, err
+	return files, stats, err
 }

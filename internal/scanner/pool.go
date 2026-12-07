@@ -1,6 +1,7 @@
 package scanner
 
 import (
+	"fmt"
 	"os"
 	"sync"
 
@@ -14,6 +15,7 @@ type Job struct {
 type Result struct {
 	Path    string
 	Signals []types.Signal
+	Err     error
 }
 
 type Pool struct {
@@ -58,6 +60,7 @@ func (p *Pool) worker(jobs <-chan Job, results chan<- Result, wg *sync.WaitGroup
 	for job := range jobs {
 		content, err := os.ReadFile(job.Path)
 		if err != nil {
+			results <- Result{Path: job.Path, Err: err}
 			continue
 		}
 		var signals []types.Signal
@@ -74,4 +77,14 @@ func (p *Pool) worker(jobs <-chan Job, results chan<- Result, wg *sync.WaitGroup
 			results <- Result{Path: job.Path, Signals: signals}
 		}
 	}
+}
+
+// CollectErrors returns the first read error encountered during a pool run, if any.
+func CollectErrors(results []Result) error {
+	for _, r := range results {
+		if r.Err != nil {
+			return fmt.Errorf("read %s: %w", r.Path, r.Err)
+		}
+	}
+	return nil
 }
