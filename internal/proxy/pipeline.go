@@ -1,6 +1,8 @@
 package proxy
 
 import (
+	"time"
+
 	"safeskill/internal/engine"
 	"safeskill/internal/report"
 	"safeskill/internal/rules"
@@ -17,6 +19,7 @@ type ScanResult struct {
 }
 
 func RunScan(dir string, workers int) (*ScanResult, error) {
+	start := time.Now()
 	files, stats, err := scanner.WalkDetailed(dir, 1<<20)
 	if err != nil {
 		return nil, err
@@ -31,6 +34,14 @@ func RunScan(dir string, workers int) (*ScanResult, error) {
 	score = engine.ApplyBoosts(signals, score)
 	status := engine.Classify(score)
 	r := report.New(signals, score, status)
+	r.DurationMs = time.Since(start).Milliseconds()
+	if stats.SymlinksSkipped > 0 || stats.OversizedSkipped > 0 || stats.ErrorCount > 0 {
+		r.Skipped = &report.SkippedCounts{
+			Symlinks:  stats.SymlinksSkipped,
+			Oversized: stats.OversizedSkipped,
+			Errors:    stats.ErrorCount,
+		}
+	}
 
 	return &ScanResult{
 		Signals:   signals,

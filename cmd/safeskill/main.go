@@ -66,7 +66,8 @@ func runScan(args []string) {
 	}
 	path := fs.Arg(0)
 
-	files, err := scanner.Walk(path)
+	start := time.Now()
+	files, stats, err := scanner.WalkDetailed(path, 1<<20)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
@@ -83,6 +84,14 @@ func runScan(args []string) {
 	status := engine.Classify(score)
 
 	r := report.New(signals, score, status)
+	r.DurationMs = time.Since(start).Milliseconds()
+	if stats.SymlinksSkipped > 0 || stats.OversizedSkipped > 0 || stats.ErrorCount > 0 {
+		r.Skipped = &report.SkippedCounts{
+			Symlinks:  stats.SymlinksSkipped,
+			Oversized: stats.OversizedSkipped,
+			Errors:    stats.ErrorCount,
+		}
+	}
 	if cli.IsTerminal() {
 		fmt.Printf("%s (Risk: %d)\n", cli.ColorStatus(status), score)
 	}
@@ -95,7 +104,10 @@ func runScan(args []string) {
 	fmt.Println(j)
 
 	if *output != "" {
-		os.WriteFile(*output, []byte(j+"\n"), 0644)
+		if err := os.WriteFile(*output, []byte(j+"\n"), 0600); err != nil {
+			fmt.Fprintf(os.Stderr, "error writing output: %v\n", err)
+			os.Exit(1)
+		}
 	}
 }
 

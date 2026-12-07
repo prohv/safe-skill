@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"safeskill/internal/types"
 )
 
 func TestGenID(t *testing.T) {
@@ -91,5 +93,32 @@ func TestSaveLoad_RejectsTraversalAndInvalidIDs(t *testing.T) {
 	data, err := os.ReadFile(outsideFile)
 	if err != nil || string(data) != `{"report_id":"secret"}` {
 		t.Fatalf("outside file modified or unreadable: %v %q", err, string(data))
+	}
+}
+
+func TestNew_MetadataRedactionAndTruncation(t *testing.T) {
+	signals := []types.Signal{
+		{
+			Rule:     "EnvAccess",
+			Message:  "leaked _authToken=supersecrettoken12345 and ghp_abcdefghijklmnopqrstuvwx and " + strings.Repeat("x", 200),
+			Severity: 30,
+		},
+	}
+	r := New(signals, 30, "WARNING")
+	if r.SchemaVersion != SchemaVersion || r.ToolVersion != ToolVersion || r.RulesetVersion != RulesetVersion {
+		t.Errorf("missing version metadata: %+v", r)
+	}
+	if r.Timestamp == "" {
+		t.Error("expected non-empty UTC timestamp")
+	}
+	msg := r.Signals[0].Message
+	if strings.Contains(msg, "supersecrettoken12345") || strings.Contains(msg, "ghp_abcdefgh") {
+		t.Errorf("secret not redacted from signal message: %q", msg)
+	}
+	if !strings.Contains(msg, "[REDACTED]") {
+		t.Errorf("expected [REDACTED] placeholder in message: %q", msg)
+	}
+	if len([]rune(msg)) > maxMsgRunes {
+		t.Errorf("message len %d exceeds %d", len([]rune(msg)), maxMsgRunes)
 	}
 }

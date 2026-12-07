@@ -8,6 +8,7 @@ import (
 	"io"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"safeskill/internal/engine"
 	"safeskill/internal/report"
@@ -32,6 +33,7 @@ func clampWorkers(workers int) int {
 }
 
 func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
+	start := time.Now()
 	workers = clampWorkers(workers)
 	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
@@ -42,6 +44,7 @@ func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
 	tr := tar.NewReader(gz)
 	var files []ExtractedFile
 	var totalRead int64
+	var skipped report.SkippedCounts
 
 	for {
 		hdr, err := tr.Next()
@@ -52,6 +55,10 @@ func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
 			return nil, err
 		}
 
+		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
+			skipped.Symlinks++
+			continue
+		}
 		if hdr.Typeflag != tar.TypeReg {
 			continue
 		}
@@ -68,6 +75,7 @@ func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
 		}
 
 		if hdr.Size < 0 || hdr.Size > maxExtractSize {
+			skipped.Oversized++
 			continue
 		}
 		if totalRead+hdr.Size > maxTotalExtract {
@@ -92,6 +100,10 @@ func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
 	score = engine.ApplyBoosts(signals, score)
 	status := engine.Classify(score)
 	r := report.New(signals, score, status)
+	r.DurationMs = time.Since(start).Milliseconds()
+	if skipped.Symlinks > 0 || skipped.Oversized > 0 {
+		r.Skipped = &skipped
+	}
 
 	return &ScanResult{
 		Signals: signals,
