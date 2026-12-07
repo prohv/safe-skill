@@ -39,9 +39,22 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("invalid upstream URL: %w", err)
 	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("invalid upstream URL %q: must use http or https with host", cfg.Upstream)
+	}
 
 	rp := httputil.NewSingleHostReverseProxy(u)
 	rp.ErrorLog = log.New(os.Stderr, "[proxy] ", log.LstdFlags)
+	origDirector := rp.Director
+	rp.Director = func(req *http.Request) {
+		origDirector(req)
+		req.Host = u.Host
+		if u.Scheme != "https" {
+			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
+			req.Header.Del("Proxy-Authorization")
+		}
+	}
 
 	mux := http.NewServeMux()
 	s := &Server{
@@ -89,6 +102,10 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.srv.Shutdown(ctx)
 }
 
+func (s *Server) Port() int {
+	return s.cfg.Port
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.srv.Handler.ServeHTTP(w, r)
 }
@@ -111,8 +128,13 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusInternalServerError)
 		return
 	}
+	req.Host = s.upstreamURL.Host
 
-	for _, key := range []string{"Accept", "Accept-Encoding", "User-Agent", "Authorization"} {
+	headersToCopy := []string{"Accept", "Accept-Encoding", "User-Agent"}
+	if s.upstreamURL.Scheme == "https" {
+		headersToCopy = append(headersToCopy, "Authorization")
+	}
+	for _, key := range headersToCopy {
 		if v := r.Header.Get(key); v != "" {
 			req.Header.Set(key, v)
 		}

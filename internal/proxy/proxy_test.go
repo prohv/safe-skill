@@ -569,6 +569,75 @@ func TestProxyConcurrentRequests(t *testing.T) {
 	}
 }
 
+func TestProxy_StripsAuthHeadersOnHTTPUpstream(t *testing.T) {
+	var seenAuth, seenCookie, seenProxyAuth string
+	safeTar := buildTestTarball(t, filepath.Join("..", "..", "testdata", "safe-pkg"))
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		seenCookie = r.Header.Get("Cookie")
+		seenProxyAuth = r.Header.Get("Proxy-Authorization")
+		if isTarballURL(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/gzip")
+			w.Write(safeTar)
+			return
+		}
+		w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0})
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+
+	for _, path := range []string{"/metadata", "/pkg/-/pkg-1.0.0.tgz"} {
+		seenAuth, seenCookie, seenProxyAuth = "", "", ""
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer secret-token")
+		req.Header.Set("Cookie", "sid=secret")
+		req.Header.Set("Proxy-Authorization", "Basic abc")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if seenAuth != "" || seenCookie != "" || seenProxyAuth != "" {
+			t.Errorf("path=%s forwarded sensitive headers to http upstream: auth=%q cookie=%q proxyAuth=%q",
+				path, seenAuth, seenCookie, seenProxyAuth)
+		}
+	}
+}
+
+func TestProxy_ForwardsAuthOverHTTPS(t *testing.T) {
+	var seenAuth string
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0})
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+	// Inject TLS test server's client/transport for passthrough verification.
+	srv.proxy.Transport = upstream.Client().Transport
+
+	req := httptest.NewRequest("GET", "/metadata", nil)
+	req.Header.Set("Authorization", "Bearer tls-token")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if seenAuth != "Bearer tls-token" {
+		t.Errorf("expected Authorization forwarded to https upstream, got %q", seenAuth)
+	}
+}
+
+func TestProxy_RejectsInvalidUpstreamScheme(t *testing.T) {
+	for _, bad := range []string{"", "file:///etc/passwd", "ftp://example.com", "https://"} {
+		if _, err := New(Config{Upstream: bad}); err == nil {
+			t.Errorf("New(%q) expected error, got nil", bad)
+		}
+	}
+}
+
 func BenchmarkExtractTarball(b *testing.B) {
 	entries := make([]tarEntry, 100)
 	for i := range entries {

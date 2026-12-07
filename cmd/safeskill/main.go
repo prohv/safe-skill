@@ -112,7 +112,7 @@ func runProxy(args []string) {
 	case "wrap":
 		runProxyWrap(args[1:])
 	case "setup":
-		runProxySetup()
+		runProxySetupCmd(args[1:])
 	case "tear":
 		runProxyTear()
 	default:
@@ -181,14 +181,13 @@ func runProxyStart(args []string) {
 }
 
 func runProxyRun(args []string) {
-	runProxySetup()
-
 	srv, err := newProxyServer(args)
 	if err != nil {
-		runProxyTear()
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
+
+	runProxySetup(srv.Port())
 
 	srv.ListenAndServeAsync()
 	log.Println("proxy running in background — Ctrl+C to stop and restore npm config")
@@ -205,14 +204,22 @@ func runProxyRun(args []string) {
 	runProxyTear()
 }
 
-func runProxySetup() {
-	if err := exec.Command("npm", "config", "set", "registry", "http://registry.npmjs.org/").Run(); err != nil {
+func runProxySetupCmd(args []string) {
+	fs := flag.NewFlagSet("proxy setup", flag.ExitOnError)
+	port := fs.Int("port", 8080, "local proxy listen port")
+	fs.Parse(args)
+	runProxySetup(*port)
+}
+
+func runProxySetup(port int) {
+	localRegistry := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	if err := exec.Command("npm", "config", "set", "registry", localRegistry).Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "error: npm not found or failed\n")
 		os.Exit(1)
 	}
-	exec.Command("npm", "config", "set", "proxy", "http://localhost:8080").Run()
-	exec.Command("npm", "config", "set", "https-proxy", "").Run()
-	fmt.Println("npm configured: registry=http proxy=localhost:8080 https-proxy=off")
+	exec.Command("npm", "config", "delete", "proxy").Run()
+	exec.Command("npm", "config", "delete", "https-proxy").Run()
+	fmt.Printf("npm configured: registry=%s (upstream remains HTTPS)\n", localRegistry)
 }
 
 func runProxyTear() {
@@ -238,14 +245,13 @@ func runProxyWrap(args []string) {
 		os.Exit(1)
 	}
 
-	runProxySetup()
-
 	srv, err := newProxyServer(proxyArgs)
 	if err != nil {
-		runProxyTear()
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
+
+	runProxySetup(srv.Port())
 
 	srv.ListenAndServeAsync()
 	log.Println("proxy ready — running npm, stand by...")
