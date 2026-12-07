@@ -12,17 +12,61 @@ import (
 	"safeskill/internal/report"
 )
 
+func authPost(t *testing.T, url, token, body string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest("POST", url, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("POST error: %v", err)
+	}
+	return resp
+}
+
+func authGet(t *testing.T, url, token string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET error: %v", err)
+	}
+	return resp
+}
+
 func TestAPIIntegration(t *testing.T) {
 	srv := New(Config{ReportsDir: t.TempDir(), Workers: 2})
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
+	tok := srv.Token()
+
+	t.Run("unauthenticated requests rejected", func(t *testing.T) {
+		resp := authPost(t, ts.URL+"/scan", "", `{"path":"../../testdata/safe-pkg"}`)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("POST /scan status = %d, want 401", resp.StatusCode)
+		}
+
+		resp2 := authGet(t, ts.URL+"/report/00000000-0000-4000-8000-000000000000", "")
+		resp2.Body.Close()
+		if resp2.StatusCode != http.StatusUnauthorized {
+			t.Errorf("GET /report status = %d, want 401", resp2.StatusCode)
+		}
+	})
 
 	t.Run("scan safe package", func(t *testing.T) {
-		body := strings.NewReader(`{"path":"../../testdata/safe-pkg"}`)
-		resp, err := http.Post(ts.URL+"/scan", "application/json", body)
-		if err != nil {
-			t.Fatalf("POST error: %v", err)
-		}
+		resp := authPost(t, ts.URL+"/scan", tok, `{"path":"../../testdata/safe-pkg"}`)
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
@@ -42,11 +86,7 @@ func TestAPIIntegration(t *testing.T) {
 	})
 
 	t.Run("scan suspicious package", func(t *testing.T) {
-		body := strings.NewReader(`{"path":"../../testdata/suspicious-pkg"}`)
-		resp, err := http.Post(ts.URL+"/scan", "application/json", body)
-		if err != nil {
-			t.Fatalf("POST error: %v", err)
-		}
+		resp := authPost(t, ts.URL+"/scan", tok, `{"path":"../../testdata/suspicious-pkg"}`)
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
@@ -69,11 +109,7 @@ func TestAPIIntegration(t *testing.T) {
 	})
 
 	t.Run("fetch report after scan", func(t *testing.T) {
-		body := strings.NewReader(`{"path":"../../testdata/safe-pkg"}`)
-		resp, err := http.Post(ts.URL+"/scan-install", "application/json", body)
-		if err != nil {
-			t.Fatalf("POST error: %v", err)
-		}
+		resp := authPost(t, ts.URL+"/scan-install", tok, `{"path":"../../testdata/safe-pkg"}`)
 		defer resp.Body.Close()
 
 		var installResp struct {
@@ -85,10 +121,7 @@ func TestAPIIntegration(t *testing.T) {
 			t.Fatalf("decode: %v", err)
 		}
 
-		getResp, err := http.Get(ts.URL + "/report/" + installResp.ReportID)
-		if err != nil {
-			t.Fatalf("GET error: %v", err)
-		}
+		getResp := authGet(t, ts.URL+"/report/"+installResp.ReportID, tok)
 		defer getResp.Body.Close()
 
 		if getResp.StatusCode != http.StatusOK {
@@ -105,10 +138,7 @@ func TestAPIIntegration(t *testing.T) {
 	})
 
 	t.Run("report not found", func(t *testing.T) {
-		resp, err := http.Get(ts.URL + "/report/00000000-0000-4000-8000-000000000000")
-		if err != nil {
-			t.Fatalf("GET error: %v", err)
-		}
+		resp := authGet(t, ts.URL+"/report/00000000-0000-4000-8000-000000000000", tok)
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusNotFound {
@@ -117,10 +147,7 @@ func TestAPIIntegration(t *testing.T) {
 	})
 
 	t.Run("report invalid id rejected", func(t *testing.T) {
-		resp, err := http.Get(ts.URL + "/report/nonexistent")
-		if err != nil {
-			t.Fatalf("GET error: %v", err)
-		}
+		resp := authGet(t, ts.URL+"/report/nonexistent", tok)
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusBadRequest {
@@ -131,10 +158,7 @@ func TestAPIIntegration(t *testing.T) {
 	t.Run("scan empty directory", func(t *testing.T) {
 		emptyDir := t.TempDir()
 		bodyBytes, _ := json.Marshal(map[string]string{"path": emptyDir})
-		resp, err := http.Post(ts.URL+"/scan", "application/json", strings.NewReader(string(bodyBytes)))
-		if err != nil {
-			t.Fatalf("POST error: %v", err)
-		}
+		resp := authPost(t, ts.URL+"/scan", tok, string(bodyBytes))
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
@@ -157,11 +181,7 @@ func TestAPIIntegration_DiskPersistence(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	body := strings.NewReader(`{"path":"../../testdata/safe-pkg"}`)
-	resp, err := http.Post(ts.URL+"/scan", "application/json", body)
-	if err != nil {
-		t.Fatalf("POST error: %v", err)
-	}
+	resp := authPost(t, ts.URL+"/scan", srv.Token(), `{"path":"../../testdata/safe-pkg"}`)
 	defer resp.Body.Close()
 
 	var rpt report.Report

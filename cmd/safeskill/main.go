@@ -153,6 +153,7 @@ func newProxyServer(args []string) (*proxy.Server, error) {
 	}
 
 	fs := flag.NewFlagSet("proxy", flag.ExitOnError)
+	host := fs.String("host", "127.0.0.1", "proxy listen host")
 	port := fs.Int("port", defaultPort, "proxy listen port")
 	upstream := fs.String("upstream", defaultUpstream, "upstream npm registry URL")
 	threshold := fs.Int("threshold", defaultThreshold, "override block threshold (0 = use engine default 70)")
@@ -160,6 +161,7 @@ func newProxyServer(args []string) (*proxy.Server, error) {
 	fs.Parse(args)
 
 	return proxy.New(proxy.Config{
+		Host:      *host,
 		Port:      *port,
 		Upstream:  *upstream,
 		Workers:   *workers,
@@ -280,12 +282,14 @@ func runAPI(args []string) {
 	}
 
 	fs := flag.NewFlagSet("api start", flag.ExitOnError)
+	host := fs.String("host", "127.0.0.1", "api listen host")
 	port := fs.Int("port", 9090, "api listen port")
 	reportsDir := fs.String("reports-dir", ".safeskill/reports", "reports directory")
 	workers := fs.Int("workers", 4, "number of scan workers")
 	fs.Parse(args[1:])
 
 	srv := api.New(api.Config{
+		Host:       *host,
 		Port:       *port,
 		ReportsDir: *reportsDir,
 		Workers:    *workers,

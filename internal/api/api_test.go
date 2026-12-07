@@ -216,6 +216,9 @@ func TestHandleScanInstall_MissingPath(t *testing.T) {
 
 func TestConfigDefaults(t *testing.T) {
 	srv := New(Config{})
+	if srv.cfg.Host != "127.0.0.1" {
+		t.Errorf("host = %q, want 127.0.0.1", srv.cfg.Host)
+	}
 	if srv.cfg.Port != 9090 {
 		t.Errorf("port = %d, want 9090", srv.cfg.Port)
 	}
@@ -225,4 +228,81 @@ func TestConfigDefaults(t *testing.T) {
 	if srv.cfg.Workers != 4 {
 		t.Errorf("workers = %d, want 4", srv.cfg.Workers)
 	}
+	if len(srv.Token()) != 64 {
+		t.Errorf("token len = %d, want 64 hex chars", len(srv.Token()))
+	}
+	if srv.srv.ReadHeaderTimeout == 0 || srv.srv.ReadTimeout == 0 || srv.srv.WriteTimeout == 0 {
+		t.Errorf("expected HTTP server timeouts to be configured")
+	}
+}
+
+func TestSecurityMiddleware(t *testing.T) {
+	srv := New(Config{
+		ReportsDir:     t.TempDir(),
+		Workers:        2,
+		AllowedOrigins: []string{"http://localhost:3000"},
+	})
+
+	t.Run("rejects missing or wrong bearer token", func(t *testing.T) {
+		for _, auth := range []string{"", "Bearer wrong", "Basic abc"} {
+			req := httptest.NewRequest("POST", "/scan", strings.NewReader(`{"path":"../../testdata/safe-pkg"}`))
+			req.Host = "127.0.0.1:9090"
+			if auth != "" {
+				req.Header.Set("Authorization", auth)
+			}
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Errorf("auth=%q status = %d, want 401", auth, rec.Code)
+			}
+		}
+	})
+
+	t.Run("rejects non-loopback host header", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/report/00000000-0000-4000-8000-000000000000", nil)
+		req.Host = "evil.example.com:9090"
+		req.Header.Set("Authorization", "Bearer "+srv.Token())
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("status = %d, want 403", rec.Code)
+		}
+	})
+
+	t.Run("rejects disallowed origin and echoes allowed origin", func(t *testing.T) {
+		req := httptest.NewRequest("POST", "/scan", strings.NewReader(`{"path":"../../testdata/safe-pkg"}`))
+		req.Host = "localhost:9090"
+		req.Header.Set("Authorization", "Bearer "+srv.Token())
+		req.Header.Set("Origin", "https://evil.com")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("disallowed origin status = %d, want 403", rec.Code)
+		}
+
+		req2 := httptest.NewRequest("POST", "/scan", strings.NewReader(`{"path":"../../testdata/safe-pkg"}`))
+		req2.Host = "localhost:9090"
+		req2.Header.Set("Authorization", "Bearer "+srv.Token())
+		req2.Header.Set("Origin", "http://localhost:3000")
+		rec2 := httptest.NewRecorder()
+		srv.ServeHTTP(rec2, req2)
+		if rec2.Code != http.StatusOK {
+			t.Errorf("allowed origin status = %d, want 200", rec2.Code)
+		}
+		if got := rec2.Header().Get("Access-Control-Allow-Origin"); got != "http://localhost:3000" {
+			t.Errorf("ACAO = %q, want http://localhost:3000", got)
+		}
+	})
+
+	t.Run("rejects oversized request body", func(t *testing.T) {
+		huge := `{"path":"` + strings.Repeat("a", maxAPIBodyBytes+10) + `"}`
+		req := httptest.NewRequest("POST", "/scan", strings.NewReader(huge))
+		req.Host = "127.0.0.1:9090"
+		req.Header.Set("Authorization", "Bearer "+srv.Token())
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("oversized body status = %d, want 413", rec.Code)
+		}
+	})
 }

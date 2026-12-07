@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"time"
 
 	"safeskill/internal/cache"
@@ -19,6 +21,7 @@ import (
 )
 
 type Config struct {
+	Host      string
 	Port      int
 	Upstream  string
 	Workers   int
@@ -56,13 +59,17 @@ func New(cfg Config) (*Server, error) {
 		}
 	}
 
+	if cfg.Host == "" {
+		cfg.Host = "127.0.0.1"
+	}
+
 	mux := http.NewServeMux()
 	s := &Server{
 		cfg:         cfg,
 		proxy:       rp,
 		upstreamURL: u,
 		srv: &http.Server{
-			Addr:    fmt.Sprintf(":%d", cfg.Port),
+			Addr:    net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 			Handler: mux,
 		},
 	}
@@ -86,7 +93,7 @@ func (s *Server) Start() error {
 }
 
 func (s *Server) LogListen() {
-	log.Printf("proxy listening on :%d, upstream %s", s.cfg.Port, s.cfg.Upstream)
+	log.Printf("proxy listening on %s, upstream %s", s.srv.Addr, s.cfg.Upstream)
 }
 
 func (s *Server) ListenAndServeAsync() {
