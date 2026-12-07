@@ -638,6 +638,70 @@ func TestProxy_RejectsInvalidUpstreamScheme(t *testing.T) {
 	}
 }
 
+func TestScanTarballInMemory_SkipsNonSourceAndFailsOnOverflow(t *testing.T) {
+	// Non-source binary file containing eval( should not trigger rules, while .js does.
+	tarData := createTestTar([]tarEntry{
+		{name: "package/logo.png", body: "eval(something)", mode: 0644, typeflag: tar.TypeReg},
+		{name: "package/index.js", body: "console.log(1);", mode: 0644, typeflag: tar.TypeReg},
+	})
+	res, err := ScanTarballInMemory(tarData, 2)
+	if err != nil {
+		t.Fatalf("ScanTarballInMemory() error: %v", err)
+	}
+	if res.Score != 0 {
+		t.Errorf("expected score 0 (png skipped), got %d (%+v)", res.Score, res.Signals)
+	}
+
+	// Exceeding maxTotalExtract with scannable .js files must fail closed.
+	bigJS := strings.Repeat("a", maxExtractSize)
+	entries := make([]tarEntry, 51)
+	for i := range entries {
+		entries[i] = tarEntry{
+			name:     fmt.Sprintf("package/f%d.js", i),
+			body:     bigJS,
+			mode:     0644,
+			typeflag: tar.TypeReg,
+		}
+	}
+	overflowTar := createTestTar(entries)
+	if _, err := ScanTarballInMemory(overflowTar, 2); err == nil {
+		t.Fatal("expected error when tarball exceeds maxTotalExtract")
+	}
+}
+
+func TestProxy_BoundsWorkersTimeoutsAndInFlightBytes(t *testing.T) {
+	safeTar := buildTestTarball(t, filepath.Join("..", "..", "testdata", "safe-pkg"))
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Write(safeTar)
+	}))
+	defer upstream.Close()
+
+	srv, err := New(Config{
+		Upstream:         upstream.URL,
+		Workers:          999,
+		MaxInFlightBytes: 1, // smaller than safeTar
+		CacheDir:         t.TempDir(),
+		ReportsDir:       t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+	if srv.cfg.Workers != 64 {
+		t.Errorf("workers = %d, want clamped 64", srv.cfg.Workers)
+	}
+	if srv.srv.ReadHeaderTimeout == 0 || srv.srv.ReadTimeout == 0 || srv.srv.WriteTimeout == 0 {
+		t.Errorf("expected proxy http.Server timeouts to be set")
+	}
+
+	req := httptest.NewRequest("GET", "/safe/pkg/-/safe-1.0.0.tgz", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503 when exceeding MaxInFlightBytes", rec.Code)
+	}
+}
+
 func BenchmarkExtractTarball(b *testing.B) {
 	entries := make([]tarEntry, 100)
 	for i := range entries {

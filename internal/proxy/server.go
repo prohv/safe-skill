@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"safeskill/internal/cache"
@@ -20,22 +21,35 @@ import (
 	"safeskill/internal/report"
 )
 
+const (
+	defaultMaxConcurrentScans = 4
+	defaultMaxInFlightBytes   = 256 << 20 // 256 MB
+	maxProxyTarballBytes      = maxTotalExtract * 2
+)
+
 type Config struct {
-	Host             string
-	Port             int
-	Upstream         string
-	Workers          int
-	Threshold        int
-	CacheTTL         time.Duration
-	AllowUnknownType bool
+	Host               string
+	Port               int
+	Upstream           string
+	Workers            int
+	Threshold          int
+	CacheTTL           time.Duration
+	AllowUnknownType   bool
+	MaxConcurrentScans int
+	MaxInFlightBytes   int64
+	CacheDir           string
+	ReportsDir         string
 }
 
 type Server struct {
-	cfg         Config
-	srv         *http.Server
-	proxy       *httputil.ReverseProxy
-	upstreamURL *url.URL
-	cc          *cache.Cache
+	cfg           Config
+	srv           *http.Server
+	proxy         *httputil.ReverseProxy
+	upstreamURL   *url.URL
+	cc            *cache.Cache
+	scanSem       chan struct{}
+	inFlightBytes atomic.Int64
+	httpClient    *http.Client
 }
 
 func New(cfg Config) (*Server, error) {
@@ -63,20 +77,39 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Host == "" {
 		cfg.Host = "127.0.0.1"
 	}
+	cfg.Workers = clampWorkers(cfg.Workers)
+	if cfg.MaxConcurrentScans <= 0 {
+		cfg.MaxConcurrentScans = defaultMaxConcurrentScans
+	}
+	if cfg.MaxInFlightBytes <= 0 {
+		cfg.MaxInFlightBytes = defaultMaxInFlightBytes
+	}
+	if cfg.CacheDir == "" {
+		cfg.CacheDir = ".safeskill/cache"
+	}
+	if cfg.ReportsDir == "" {
+		cfg.ReportsDir = ".safeskill/reports"
+	}
 
 	mux := http.NewServeMux()
 	s := &Server{
 		cfg:         cfg,
 		proxy:       rp,
 		upstreamURL: u,
+		scanSem:     make(chan struct{}, cfg.MaxConcurrentScans),
+		httpClient:  &http.Client{Timeout: 30 * time.Second},
 		srv: &http.Server{
-			Addr:    net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
-			Handler: mux,
+			Addr:              net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
+			Handler:           mux,
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      60 * time.Second,
+			IdleTimeout:       60 * time.Second,
 		},
 	}
 
 	mux.HandleFunc("/", s.handler)
-	s.cc = cache.New(".safeskill/cache", cache.Config{TTL: cfg.CacheTTL})
+	s.cc = cache.New(cfg.CacheDir, cache.Config{TTL: cfg.CacheTTL})
 	return s, nil
 }
 
@@ -148,7 +181,7 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := s.httpClient.Do(req)
 	if err != nil {
 		http.Error(w, "upstream error", http.StatusBadGateway)
 		return
@@ -170,11 +203,28 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxTotalExtract*2))
+	if resp.ContentLength > maxProxyTarballBytes {
+		http.Error(w, "tarball exceeds maximum size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxProxyTarballBytes+1))
 	if err != nil {
 		http.Error(w, "read error", http.StatusInternalServerError)
 		return
 	}
+	if int64(len(body)) > maxProxyTarballBytes {
+		http.Error(w, "tarball exceeds maximum size limit", http.StatusRequestEntityTooLarge)
+		return
+	}
+
+	bodySize := int64(len(body))
+	if s.inFlightBytes.Add(bodySize) > s.cfg.MaxInFlightBytes {
+		s.inFlightBytes.Add(-bodySize)
+		http.Error(w, "proxy memory budget exceeded; retry later", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.inFlightBytes.Add(-bodySize)
 
 	var result *ScanResult
 
@@ -191,7 +241,14 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if result == nil {
+		select {
+		case s.scanSem <- struct{}{}:
+		case <-r.Context().Done():
+			http.Error(w, "request cancelled", http.StatusRequestTimeout)
+			return
+		}
 		result, err = ScanTarballInMemory(body, s.cfg.Workers)
+		<-s.scanSem
 		if err != nil {
 			http.Error(w, "scan error: "+err.Error(), http.StatusInternalServerError)
 			return
@@ -203,7 +260,7 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		if err := report.Save(".safeskill/reports", result.Report); err != nil {
+		if err := report.Save(s.cfg.ReportsDir, result.Report); err != nil {
 			log.Printf("proxy: save report: %v", err)
 		}
 	}

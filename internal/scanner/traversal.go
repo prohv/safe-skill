@@ -20,6 +20,11 @@ var skipDirs = map[string]bool{
 	".safeskill":   true,
 }
 
+// IsSourceFile reports whether path has a scannable source or script extension.
+func IsSourceFile(path string) bool {
+	return sourceExts[strings.ToLower(filepath.Ext(path))]
+}
+
 const defaultMaxSize = 1 << 20
 
 // WalkStats records files skipped or errored during directory traversal.
@@ -56,8 +61,7 @@ func WalkDetailed(root string, maxSize int64) ([]string, WalkStats, error) {
 		if d.IsDir() {
 			return nil
 		}
-		ext := strings.ToLower(filepath.Ext(path))
-		if !sourceExts[ext] {
+		if !IsSourceFile(path) {
 			return nil
 		}
 		info, err := d.Info()

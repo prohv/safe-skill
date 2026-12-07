@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"fmt"
 	"io"
+	"path/filepath"
 	"sync"
 
 	"safeskill/internal/engine"
@@ -19,7 +21,18 @@ type ExtractedFile struct {
 	Content []byte
 }
 
+func clampWorkers(workers int) int {
+	if workers <= 0 {
+		return 4
+	}
+	if workers > 64 {
+		return 64
+	}
+	return workers
+}
+
 func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
+	workers = clampWorkers(workers)
 	gz, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -43,19 +56,33 @@ func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
 			continue
 		}
 
-		if hdr.Size > maxExtractSize {
+		// Guard against zip-slip style traversal or excessive path depth inside archive metadata.
+		clean := filepath.Clean(hdr.Name)
+		if !isSubPath(".", filepath.Join(".", clean)) || relDepth(".", filepath.Join(".", clean)) > maxExtractDepth {
+			continue
+		}
+
+		// Only buffer scannable source files in memory.
+		if !scanner.IsSourceFile(clean) {
+			continue
+		}
+
+		if hdr.Size < 0 || hdr.Size > maxExtractSize {
 			continue
 		}
 		if totalRead+hdr.Size > maxTotalExtract {
-			continue
+			return nil, fmt.Errorf("tarball extracted size exceeds %d byte limit", maxTotalExtract)
 		}
 
-		content, err := io.ReadAll(io.LimitReader(tr, hdr.Size))
+		content, err := io.ReadAll(io.LimitReader(tr, hdr.Size+1))
 		if err != nil {
-			continue
+			return nil, fmt.Errorf("read entry %s: %w", clean, err)
+		}
+		if int64(len(content)) > hdr.Size {
+			return nil, fmt.Errorf("entry %s exceeds declared size %d", clean, hdr.Size)
 		}
 
-		files = append(files, ExtractedFile{Name: hdr.Name, Content: content})
+		files = append(files, ExtractedFile{Name: clean, Content: content})
 		totalRead += int64(len(content))
 	}
 
