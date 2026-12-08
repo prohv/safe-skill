@@ -1,20 +1,24 @@
 package scanner
 
 import (
-	"bytes"
+	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"safeskill/internal/types"
 )
 
 type Job struct {
-	Path string
+	Path    string
+	RelPath string
 }
 
 type Result struct {
 	Path    string
 	Signals []types.Signal
+	Err     error
 }
 
 type Pool struct {
@@ -25,14 +29,17 @@ type Pool struct {
 func NewPool(workers int, rules []types.Rule) *Pool {
 	if workers < 1 {
 		workers = 4
-	}
-	if workers > 64 {
+	} else if workers > 64 {
 		workers = 64
 	}
 	return &Pool{workers: workers, rules: rules}
 }
 
 func (p *Pool) Run(files []string) []Result {
+	return p.RunWithRoot("", files)
+}
+
+func (p *Pool) RunWithRoot(root string, files []string) []Result {
 	jobs := make(chan Job, len(files))
 	results := make(chan Result, len(files))
 
@@ -43,7 +50,13 @@ func (p *Pool) Run(files []string) []Result {
 	}
 
 	for _, f := range files {
-		jobs <- Job{Path: f}
+		rel := f
+		if root != "" {
+			if r, err := filepath.Rel(root, f); err == nil {
+				rel = r
+			}
+		}
+		jobs <- Job{Path: f, RelPath: filepath.ToSlash(rel)}
 	}
 	close(jobs)
 
@@ -59,30 +72,45 @@ func (p *Pool) Run(files []string) []Result {
 
 func (p *Pool) worker(jobs <-chan Job, results chan<- Result, wg *sync.WaitGroup) {
 	defer wg.Done()
+	sniff := make([]byte, binarySniffBytes)
 	for job := range jobs {
-		content, err := os.ReadFile(job.Path)
+		f, err := os.Open(job.Path)
 		if err != nil {
+			results <- Result{Path: job.RelPath, Err: err}
 			continue
 		}
-		if isBinary(content) {
+		n, err := io.ReadFull(f, sniff)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			f.Close()
+			results <- Result{Path: job.RelPath, Err: err}
 			continue
 		}
-		var signals []types.Signal
-		for _, rule := range p.rules {
-			if matched, msg := rule.Check(string(content)); matched {
-				signals = append(signals, types.Signal{
-					Rule:     rule.Name(),
-					Message:  msg,
-					Severity: rule.Severity(),
-				})
-			}
+		if IsBinaryContent(sniff[:n]) {
+			f.Close()
+			continue
 		}
+		rest, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			results <- Result{Path: job.RelPath, Err: err}
+			continue
+		}
+		content := make([]byte, n+len(rest))
+		copy(content, sniff[:n])
+		copy(content[n:], rest)
+		signals := ScanBytes(job.RelPath, content, p.rules)
 		if len(signals) > 0 {
-			results <- Result{Path: job.Path, Signals: signals}
+			results <- Result{Path: job.RelPath, Signals: signals}
 		}
 	}
 }
 
-func isBinary(content []byte) bool {
-	return bytes.IndexByte(content, 0) != -1
+// CollectErrors returns the first read error encountered during a pool run, if any.
+func CollectErrors(results []Result) error {
+	for _, r := range results {
+		if r.Err != nil {
+			return fmt.Errorf("read %s: %w", r.Path, r.Err)
+		}
+	}
+	return nil
 }

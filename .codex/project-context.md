@@ -8,8 +8,8 @@
 - Phase 2: **Complete** — 10 atomic commits, all tests passing
 - Phase 3: **Complete** — 8 atomic commits, all tests passing
 - Phase 4: **Complete** — 9 atomic commits, all tests passing
-- Phase 5: **Complete** — 9 atomic commits, all tests passing
-- Next: v1.0 Release — Evaluate feedback, decide Phase 6
+- Hardening & Detection v1.0.0: **Complete** — Phase 0 tool hardening + Milestones A–F (manifest parser, capability/threat correlation, Shannon entropy, decode-rescan, >1 MB head/tail, SARIF 2.1.0, allowlist, scoped `proxy wrap`, fuzzers, MITRE/OWASP corpus)
+- Next: PR `dev` → `main` for v1.0.0 release
 
 ## Product Brief
 
@@ -194,19 +194,6 @@ testdata/
 ## Phase 4 Checkpoint
 
 Production-ready v1.0 baseline complete. All PLAN.md Phase 4 deliverables implemented.
-
-## Phase 5 — Security Hardening + Web Integration
-
-**What's built:**
-- 9 API routes: `/scan`, `/scan-install`, `/report/{id}`, `/api/report`, `/api/report/{id}`, `/api/skills`, `/api/alternatives`, `/api/scan-upload`
-- Middleware layer: CORS (all origins), request logging, panic recovery (JSON 500)
-- CLI→web integration: `POST /api/report` accepts pre-computed reports, returns `201 {id, url}`
-- JSON field normalization: `report_id` → `id` in all structures
-- Structured JSON errors on all API responses
-- 11 security fixes: timeouts, worker cap, score clamp, crypto/rand, file mode, symlink skip, binary detect, ext filter, path validation, body limit, save error propagation
-- 5 rule improvements + 1 new rule (PostinstallHook)
-- Shared HTTP client with connection pooling for proxy
-- `summarize()` aggregates by severity count
 
 ## What's Next — v1.0 Release
 

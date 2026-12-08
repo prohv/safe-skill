@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -349,15 +350,15 @@ func TestWriteBlockResponse(t *testing.T) {
 		if body["risk"].(float64) != 80 {
 			t.Errorf("risk = %v, want 80", body["risk"])
 		}
-		if body["reason"] != "1 high signal(s) detected" {
-			t.Errorf("reason = %v, want '1 high signal(s) detected'", body["reason"])
+		if body["reason"] != "executes shell" {
+			t.Errorf("reason = %v, want 'executes shell'", body["reason"])
 		}
 		signals := body["signals"].([]interface{})
 		if len(signals) != 1 {
 			t.Errorf("signals len = %d, want 1", len(signals))
 		}
-		if body["id"] == "" {
-			t.Errorf("id should not be empty")
+		if body["report_id"] == "" {
+			t.Errorf("report_id should not be empty")
 		}
 	})
 
@@ -489,9 +490,9 @@ func TestExtractTarball_TarBomb(t *testing.T) {
 	entries := make([]tarEntry, 1000)
 	for i := range entries {
 		entries[i] = tarEntry{
-			name: fmt.Sprintf("f%d", i),
-			body: "x",
-			mode: 0644,
+			name:     fmt.Sprintf("f%d", i),
+			body:     "x",
+			mode:     0644,
 			typeflag: tar.TypeReg,
 		}
 	}
@@ -511,9 +512,9 @@ func TestExtractTarball_TotalSizeLimit(t *testing.T) {
 	entries := make([]tarEntry, 60)
 	for i := range entries {
 		entries[i] = tarEntry{
-			name: fmt.Sprintf("file%d.txt", i),
-			body: body,
-			mode: 0644,
+			name:     fmt.Sprintf("file%d.txt", i),
+			body:     body,
+			mode:     0644,
 			typeflag: tar.TypeReg,
 		}
 	}
@@ -537,7 +538,7 @@ func TestProxyConcurrentRequests(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0})
+	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0, CacheDir: t.TempDir(), ReportsDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
@@ -569,13 +570,169 @@ func TestProxyConcurrentRequests(t *testing.T) {
 	}
 }
 
+func TestProxy_StripsAuthHeadersOnHTTPUpstream(t *testing.T) {
+	var seenAuth, seenCookie, seenProxyAuth string
+	safeTar := buildTestTarball(t, filepath.Join("..", "..", "testdata", "safe-pkg"))
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		seenCookie = r.Header.Get("Cookie")
+		seenProxyAuth = r.Header.Get("Proxy-Authorization")
+		if isTarballURL(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/gzip")
+			w.Write(safeTar)
+			return
+		}
+		w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0, CacheDir: t.TempDir(), ReportsDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+
+	for _, path := range []string{"/metadata", "/pkg/-/pkg-1.0.0.tgz"} {
+		seenAuth, seenCookie, seenProxyAuth = "", "", ""
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer secret-token")
+		req.Header.Set("Cookie", "sid=secret")
+		req.Header.Set("Proxy-Authorization", "Basic abc")
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if seenAuth != "" || seenCookie != "" || seenProxyAuth != "" {
+			t.Errorf("path=%s forwarded sensitive headers to http upstream: auth=%q cookie=%q proxyAuth=%q",
+				path, seenAuth, seenCookie, seenProxyAuth)
+		}
+	}
+}
+
+func TestProxy_ForwardsAuthOverHTTPS(t *testing.T) {
+	var seenAuth string
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenAuth = r.Header.Get("Authorization")
+		w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0, CacheDir: t.TempDir(), ReportsDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+	// Inject TLS test server's client/transport for passthrough verification.
+	srv.proxy.Transport = upstream.Client().Transport
+
+	req := httptest.NewRequest("GET", "/metadata", nil)
+	req.Header.Set("Authorization", "Bearer tls-token")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if seenAuth != "Bearer tls-token" {
+		t.Errorf("expected Authorization forwarded to https upstream, got %q", seenAuth)
+	}
+}
+
+func TestProxy_RejectsInvalidUpstreamScheme(t *testing.T) {
+	for _, bad := range []string{"", "file:///etc/passwd", "ftp://example.com", "https://"} {
+		if _, err := New(Config{Upstream: bad}); err == nil {
+			t.Errorf("New(%q) expected error, got nil", bad)
+		}
+	}
+}
+
+func TestScanTarballInMemory_SkipsNonSourceAndFailsOnOverflow(t *testing.T) {
+	// Non-source binary file containing eval( should not trigger rules, while .js does.
+	tarData := createTestTar([]tarEntry{
+		{name: "package/logo.png", body: "eval(something)", mode: 0644, typeflag: tar.TypeReg},
+		{name: "package/index.js", body: "console.log(1);", mode: 0644, typeflag: tar.TypeReg},
+	})
+	res, err := ScanTarballInMemory(tarData, 2)
+	if err != nil {
+		t.Fatalf("ScanTarballInMemory() error: %v", err)
+	}
+	if res.Score != 0 {
+		t.Errorf("expected score 0 (png skipped), got %d (%+v)", res.Score, res.Signals)
+	}
+
+	// Exceeding maxTotalExtract with scannable .js files must fail closed.
+	bigJS := strings.Repeat("a", maxExtractSize)
+	entries := make([]tarEntry, 51)
+	for i := range entries {
+		entries[i] = tarEntry{
+			name:     fmt.Sprintf("package/f%d.js", i),
+			body:     bigJS,
+			mode:     0644,
+			typeflag: tar.TypeReg,
+		}
+	}
+	overflowTar := createTestTar(entries)
+	if _, err := ScanTarballInMemory(overflowTar, 2); err == nil {
+		t.Fatal("expected error when tarball exceeds maxTotalExtract")
+	}
+}
+
+func TestProxy_BoundsWorkersTimeoutsAndInFlightBytes(t *testing.T) {
+	safeTar := buildTestTarball(t, filepath.Join("..", "..", "testdata", "safe-pkg"))
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Write(safeTar)
+	}))
+	defer upstream.Close()
+
+	srv, err := New(Config{
+		Upstream:         upstream.URL,
+		Workers:          999,
+		MaxInFlightBytes: 1, // smaller than safeTar
+		CacheDir:         t.TempDir(),
+		ReportsDir:       t.TempDir(),
+	})
+	if err != nil {
+		t.Fatalf("New() error: %v", err)
+	}
+	if srv.cfg.Workers != 64 {
+		t.Errorf("workers = %d, want clamped 64", srv.cfg.Workers)
+	}
+	if srv.srv.ReadHeaderTimeout == 0 || srv.srv.ReadTimeout == 0 || srv.srv.WriteTimeout == 0 {
+		t.Errorf("expected proxy http.Server timeouts to be set")
+	}
+
+	req := httptest.NewRequest("GET", "/safe/pkg/-/safe-1.0.0.tgz", nil)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503 when exceeding MaxInFlightBytes", rec.Code)
+	}
+}
+
+func TestProxy_SafeRedirectPolicy(t *testing.T) {
+	u, _ := url.Parse("https://registry.npmjs.org")
+	policy := safeRedirectPolicy(u)
+
+	// Cross-host redirect must strip Authorization and Cookie.
+	prevReq, _ := http.NewRequest("GET", "https://registry.npmjs.org/pkg.tgz", nil)
+	cdnReq, _ := http.NewRequest("GET", "https://cdn.example.com/pkg.tgz", nil)
+	cdnReq.Header.Set("Authorization", "Bearer secret")
+	cdnReq.Header.Set("Cookie", "sid=123")
+	if err := policy(cdnReq, []*http.Request{prevReq}); err != nil {
+		t.Fatalf("cross-host HTTPS redirect should be allowed with stripped headers, got %v", err)
+	}
+	if cdnReq.Header.Get("Authorization") != "" || cdnReq.Header.Get("Cookie") != "" {
+		t.Errorf("expected sensitive headers stripped on cross-host redirect")
+	}
+
+	// HTTPS -> HTTP downgrade redirect must be refused.
+	httpReq, _ := http.NewRequest("GET", "http://cdn.example.com/pkg.tgz", nil)
+	if err := policy(httpReq, []*http.Request{prevReq}); err == nil {
+		t.Fatal("expected error on https->http downgrade redirect")
+	}
+}
+
 func BenchmarkExtractTarball(b *testing.B) {
 	entries := make([]tarEntry, 100)
 	for i := range entries {
 		entries[i] = tarEntry{
-			name: fmt.Sprintf("file%d.js", i),
-			body: "console.log(1)",
-			mode: 0644,
+			name:     fmt.Sprintf("file%d.js", i),
+			body:     "console.log(1)",
+			mode:     0644,
 			typeflag: tar.TypeReg,
 		}
 	}

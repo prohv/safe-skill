@@ -1,0 +1,1 @@
+{"id":"mal-02-postinstall-node-eval","category":"malicious","mitre":["T1195.002","T1059.007"],"owasp":["SC-01"],"expected_status":"BLOCKED","baseline_enforced":true}

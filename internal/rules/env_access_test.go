@@ -16,8 +16,10 @@ func TestEnvAccessRule(t *testing.T) {
 		content string
 		want    bool
 	}{
-		{"process.env", `const token = process.env.SECRET`, true},
-		{"process.env assignment", `process.env.NODE_ENV = 'prod'`, true},
+		{"process.env secret", `const token = process.env.SECRET`, true},
+		{"process.env bare", `JSON.stringify(process.env)`, true},
+		{"process.env.NODE_ENV allowlisted", `if (process.env.NODE_ENV === 'production') {}`, false},
+		{"process.env.CI allowlisted", `const isCI = process.env.CI`, false},
 		{"os.environ", `import os; os.environ['HOME']`, true},
 		{"getenv call", `getenv('DATABASE_URL')`, true},
 		{"clean variable", `const env = 'production'`, false},
@@ -26,7 +28,7 @@ func TestEnvAccessRule(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			matched, _ := r.Check(tt.content)
+			matched, _ := r.Check([]byte(tt.content))
 			if matched != tt.want {
 				t.Errorf("Check() = %v, want %v", matched, tt.want)
 			}

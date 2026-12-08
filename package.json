@@ -1,9 +1,10 @@
 {
   "name": "safe-skill-cli",
-  "version": "0.0.5",
+  "version": "1.0.0",
   "description": "Local security gateway for package installs — intercept, scan, and block malicious packages",
   "bin": {
-    "safe-skill": "./bin/safeskill"
+    "safe-skill": "./bin/safeskill.js",
+    "safeskill": "./bin/safeskill.js"
   },
   "scripts": {
     "postinstall": "node install.js"

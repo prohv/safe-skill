@@ -1,0 +1,1 @@
+{"id":"mal-14-minified-dist-backdoor","category":"malicious","mitre":["T1027"],"owasp":["SC-02"],"expected_status":"BLOCKED","baseline_enforced":true}

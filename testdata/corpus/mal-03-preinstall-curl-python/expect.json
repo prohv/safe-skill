@@ -1,0 +1,1 @@
+{"id":"mal-03-preinstall-curl-python","category":"malicious","mitre":["T1195.002","T1059.006"],"owasp":["SC-01"],"expected_status":"BLOCKED","baseline_enforced":true}
