@@ -8,20 +8,24 @@ import (
 
 type EnvAccessRule struct{}
 
-func (r EnvAccessRule) Name() string     { return "EnvAccess" }
-func (r EnvAccessRule) Severity() int    { return types.SeverityMedium }
+var envAccessSpecs = []patternSpec{
+	{literal: []byte("process.env"), re: regexp.MustCompile(`process\.env`), msg: "accesses environment variables"},
+	{literal: []byte("os.environ"), re: regexp.MustCompile(`os\.environ`), msg: "accesses environment variables"},
+	{literal: []byte("getenv"), re: regexp.MustCompile(`\bgetenv\s*\(`), msg: "accesses environment variables"},
+	{literal: []byte("$ENV{"), re: regexp.MustCompile(`\$ENV\{`), msg: "accesses environment variables"},
+}
 
-func (r EnvAccessRule) Check(content string) (bool, string) {
-	patterns := []string{
-		`process\.env`,
-		`os\.environ`,
-		`\bgetenv\s*\(`,
-		`\$ENV\{`,
-	}
-	for _, p := range patterns {
-		if matched, _ := regexp.MatchString(p, content); matched {
-			return true, "accesses environment variables"
-		}
-	}
-	return false, ""
+func (r EnvAccessRule) ID() string           { return "SS-ENV-001" }
+func (r EnvAccessRule) Name() string         { return "EnvAccess" }
+func (r EnvAccessRule) CWE() string          { return "CWE-200" }
+func (r EnvAccessRule) Kind() types.SignalKind { return types.KindCapability }
+func (r EnvAccessRule) Confidence() float64  { return types.ConfidenceMedium }
+func (r EnvAccessRule) Severity() int        { return types.SeverityMedium }
+
+func (r EnvAccessRule) Check(content []byte) (bool, string) {
+	return matchAnyPattern(content, envAccessSpecs)
+}
+
+func (r EnvAccessRule) FindMatches(content []byte) []types.Match {
+	return findPatternMatches(content, envAccessSpecs, r.Kind(), r.Confidence())
 }

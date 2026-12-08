@@ -125,11 +125,15 @@ func scanFilesInParallel(files []ExtractedFile, workers int, rules []types.Rule)
 			for f := range jobs {
 				var signals []types.Signal
 				for _, rule := range rules {
-					if matched, msg := rule.Check(string(f.Content)); matched {
+					if matched, msg := rule.Check(f.Content); matched {
 						signals = append(signals, types.Signal{
-							Rule:     rule.Name(),
-							Message:  msg,
-							Severity: rule.Severity(),
+							RuleID:     rule.ID(),
+							Rule:       rule.Name(),
+							Kind:       rule.Kind(),
+							CWE:        rule.CWE(),
+							Message:    msg,
+							Severity:   rule.Severity(),
+							Confidence: rule.Confidence(),
 						})
 					}
 				}

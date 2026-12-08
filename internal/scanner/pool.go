@@ -65,11 +65,15 @@ func (p *Pool) worker(jobs <-chan Job, results chan<- Result, wg *sync.WaitGroup
 		}
 		var signals []types.Signal
 		for _, rule := range p.rules {
-			if matched, msg := rule.Check(string(content)); matched {
+			if matched, msg := rule.Check(content); matched {
 				signals = append(signals, types.Signal{
-					Rule:     rule.Name(),
-					Message:  msg,
-					Severity: rule.Severity(),
+					RuleID:     rule.ID(),
+					Rule:       rule.Name(),
+					Kind:       rule.Kind(),
+					CWE:        rule.CWE(),
+					Message:    msg,
+					Severity:   rule.Severity(),
+					Confidence: rule.Confidence(),
 				})
 			}
 		}
