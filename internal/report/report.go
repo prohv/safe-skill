@@ -71,19 +71,22 @@ func sanitizeSignals(signals []types.Signal) []types.Signal {
 	}
 	out := make([]types.Signal, len(signals))
 	for i, s := range signals {
-		s.Message = sanitizeMessage(s.Message)
+		s.Message = sanitizeText(s.Message, maxMsgRunes)
+		if s.Snippet != "" {
+			s.Snippet = sanitizeText(s.Snippet, 80)
+		}
 		out[i] = s
 	}
 	return out
 }
 
-func sanitizeMessage(msg string) string {
+func sanitizeText(msg string, limit int) string {
 	scrubbed := secretRegexp.ReplaceAllString(msg, "[REDACTED]")
-	if utf8.RuneCountInString(scrubbed) <= maxMsgRunes {
+	if utf8.RuneCountInString(scrubbed) <= limit {
 		return scrubbed
 	}
 	runes := []rune(scrubbed)
-	return string(runes[:maxMsgRunes-3]) + "..."
+	return string(runes[:limit-3]) + "..."
 }
 
 // ValidID reports whether id is a canonical lowercase UUID v4 string.

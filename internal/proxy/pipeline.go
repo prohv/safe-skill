@@ -26,7 +26,7 @@ func RunScan(dir string, workers int) (*ScanResult, error) {
 	}
 
 	pool := scanner.NewPool(workers, rules.BuiltinRules())
-	results := pool.Run(files)
+	results := pool.RunWithRoot(dir, files)
 	if err := scanner.CollectErrors(results); err != nil {
 		return nil, err
 	}

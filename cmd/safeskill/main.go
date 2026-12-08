@@ -74,7 +74,7 @@ func runScan(args []string) {
 	}
 
 	pool := scanner.NewPool(*workers, rules.BuiltinRules())
-	results := pool.Run(files)
+	results := pool.RunWithRoot(path, files)
 	if err := scanner.CollectErrors(results); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)

@@ -114,6 +114,35 @@ func TestPool_CollectErrors(t *testing.T) {
 	}
 }
 
+func TestScanBytesAndAggregate_ForensicLocationsAndCounts(t *testing.T) {
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "a.js")
+	f2 := filepath.Join(dir, "sub", "b.js")
+	os.MkdirAll(filepath.Dir(f2), 0755)
+	os.WriteFile(f1, []byte("const x = 1;\neval('a');\neval('b');\n"), 0644)
+	os.WriteFile(f2, []byte("  eval('c');\n"), 0644)
+
+	pool := NewPool(2, rules.BuiltinRules())
+	results := pool.RunWithRoot(dir, []string{f1, f2})
+	signals, score := Aggregate(results)
+
+	if len(signals) != 2 {
+		t.Fatalf("expected 2 per-file signals, got %d (%+v)", len(signals), signals)
+	}
+	if score != 50 {
+		t.Errorf("score = %d, want 50 (unique rule severity once across files)", score)
+	}
+	if signals[0].File != "a.js" || signals[0].Line != 2 || signals[0].Col != 1 || signals[0].Count != 2 {
+		t.Errorf("unexpected first signal location/count: %+v", signals[0])
+	}
+	if signals[0].Snippet == "" || signals[0].RuleID != "SS-EVAL-001" || signals[0].CWE != "CWE-94" {
+		t.Errorf("missing forensic metadata on signal: %+v", signals[0])
+	}
+	if signals[1].File != "sub/b.js" || signals[1].Line != 1 || signals[1].Col != 3 || signals[1].Count != 1 {
+		t.Errorf("unexpected second signal location/count: %+v", signals[1])
+	}
+}
+
 func BenchmarkWalk(b *testing.B) {
 	root := filepath.Join("..", "..", "testdata", "suspicious-pkg")
 	for i := 0; i < b.N; i++ {

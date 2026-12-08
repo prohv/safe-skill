@@ -3,13 +3,15 @@ package scanner
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"safeskill/internal/types"
 )
 
 type Job struct {
-	Path string
+	Path    string
+	RelPath string
 }
 
 type Result struct {
@@ -26,11 +28,17 @@ type Pool struct {
 func NewPool(workers int, rules []types.Rule) *Pool {
 	if workers < 1 {
 		workers = 4
+	} else if workers > 64 {
+		workers = 64
 	}
 	return &Pool{workers: workers, rules: rules}
 }
 
 func (p *Pool) Run(files []string) []Result {
+	return p.RunWithRoot("", files)
+}
+
+func (p *Pool) RunWithRoot(root string, files []string) []Result {
 	jobs := make(chan Job, len(files))
 	results := make(chan Result, len(files))
 
@@ -41,7 +49,13 @@ func (p *Pool) Run(files []string) []Result {
 	}
 
 	for _, f := range files {
-		jobs <- Job{Path: f}
+		rel := f
+		if root != "" {
+			if r, err := filepath.Rel(root, f); err == nil {
+				rel = r
+			}
+		}
+		jobs <- Job{Path: f, RelPath: filepath.ToSlash(rel)}
 	}
 	close(jobs)
 
@@ -60,25 +74,12 @@ func (p *Pool) worker(jobs <-chan Job, results chan<- Result, wg *sync.WaitGroup
 	for job := range jobs {
 		content, err := os.ReadFile(job.Path)
 		if err != nil {
-			results <- Result{Path: job.Path, Err: err}
+			results <- Result{Path: job.RelPath, Err: err}
 			continue
 		}
-		var signals []types.Signal
-		for _, rule := range p.rules {
-			if matched, msg := rule.Check(content); matched {
-				signals = append(signals, types.Signal{
-					RuleID:     rule.ID(),
-					Rule:       rule.Name(),
-					Kind:       rule.Kind(),
-					CWE:        rule.CWE(),
-					Message:    msg,
-					Severity:   rule.Severity(),
-					Confidence: rule.Confidence(),
-				})
-			}
-		}
+		signals := ScanBytes(job.RelPath, content, p.rules)
 		if len(signals) > 0 {
-			results <- Result{Path: job.Path, Signals: signals}
+			results <- Result{Path: job.RelPath, Signals: signals}
 		}
 	}
 }

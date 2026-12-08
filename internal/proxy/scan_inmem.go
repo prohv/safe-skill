@@ -123,20 +123,7 @@ func scanFilesInParallel(files []ExtractedFile, workers int, rules []types.Rule)
 		go func() {
 			defer wg.Done()
 			for f := range jobs {
-				var signals []types.Signal
-				for _, rule := range rules {
-					if matched, msg := rule.Check(f.Content); matched {
-						signals = append(signals, types.Signal{
-							RuleID:     rule.ID(),
-							Rule:       rule.Name(),
-							Kind:       rule.Kind(),
-							CWE:        rule.CWE(),
-							Message:    msg,
-							Severity:   rule.Severity(),
-							Confidence: rule.Confidence(),
-						})
-					}
-				}
+				signals := scanner.ScanBytes(f.Name, f.Content, rules)
 				if len(signals) > 0 {
 					results <- scanner.Result{Path: f.Name, Signals: signals}
 				}
