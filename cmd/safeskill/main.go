@@ -75,7 +75,7 @@ func runScan(args []string) {
 	fs := flag.NewFlagSet("scan", flag.ExitOnError)
 	workers := fs.Int("workers", defaultWorkers, "number of concurrent workers")
 	output := fs.String("output", "", "write report to file")
-	format := fs.String("format", "json", "output format: json | pretty")
+	format := fs.String("format", "json", "output format: json | pretty | sarif")
 	explain := fs.Bool("explain", false, "include detailed explanation in output")
 	failOn := fs.String("fail-on", "blocked", "exit non-zero on: none | warning | blocked")
 	fs.Parse(args)
@@ -100,21 +100,30 @@ func runScan(args []string) {
 		os.Exit(3)
 	}
 
+	outText := j
 	switch *format {
 	case "pretty":
 		fmt.Print(cli.FormatPretty(r, *explain))
+	case "sarif":
+		sarifOut, err := r.SARIF()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(3)
+		}
+		outText = sarifOut
+		fmt.Println(sarifOut)
 	case "json":
 		if cli.IsTerminal() && *explain {
 			fmt.Print(cli.FormatPretty(r, true))
 		}
 		fmt.Println(j)
 	default:
-		fmt.Fprintf(os.Stderr, "error: unsupported format %q (expected json or pretty)\n", *format)
+		fmt.Fprintf(os.Stderr, "error: unsupported format %q (expected json, pretty, or sarif)\n", *format)
 		os.Exit(3)
 	}
 
 	if *output != "" {
-		if err := os.WriteFile(*output, []byte(j+"\n"), 0600); err != nil {
+		if err := os.WriteFile(*output, []byte(outText+"\n"), 0600); err != nil {
 			fmt.Fprintf(os.Stderr, "error writing output: %v\n", err)
 			os.Exit(3)
 		}

