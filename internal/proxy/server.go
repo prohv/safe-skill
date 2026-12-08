@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"log"
@@ -62,7 +63,22 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("invalid upstream URL %q: must use http or https with host", cfg.Upstream)
 	}
 
+	transport := &http.Transport{
+		DialContext: (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		MaxIdleConns:          100,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: 1 * time.Second,
+		TLSClientConfig: &tls.Config{
+			MinVersion: tls.VersionTLS12,
+		},
+	}
+
 	rp := httputil.NewSingleHostReverseProxy(u)
+	rp.Transport = transport
 	rp.ErrorLog = log.New(os.Stderr, "[proxy] ", log.LstdFlags)
 	origDirector := rp.Director
 	rp.Director = func(req *http.Request) {
@@ -99,6 +115,7 @@ func New(cfg Config) (*Server, error) {
 		upstreamURL: u,
 		scanSem:     make(chan struct{}, cfg.MaxConcurrentScans),
 		httpClient: &http.Client{
+			Transport:     transport,
 			Timeout:       30 * time.Second,
 			CheckRedirect: safeRedirectPolicy(u),
 		},
