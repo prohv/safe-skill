@@ -2,7 +2,7 @@
 
 **Local security gateway for package installations.**
 
-Intercept, scan, and block malicious npm packages at install time — offline-first, deterministic, zero external dependencies. Proxy mode streams tarballs entirely in-memory — no temp files, no disk I/O. Written in pure Go (stdlib only).
+Intercept, scan, and block malicious packages at install time — offline-first, deterministic, zero external dependencies. Proxy mode streams tarballs entirely in-memory with bounded concurrency and memory budgets. Written in pure Go (stdlib only).
 
 ## Installation
 
@@ -13,7 +13,7 @@ npm install safe-skill-cli
 safe-skill scan ./path/to/package
 ```
 
-The npm package ships platform binaries for Windows, macOS, and Linux. On `postinstall`, `install.js` copies the correct binary to `bin/safeskill`.
+The npm package ships platform binaries for Windows, macOS, and Linux. On `postinstall`, `install.js` verifies `bin/SHA256SUMS` (when present) and copies the platform binary (`bin/safeskill` or `bin/safeskill.exe`), invoked cross-platform via `bin/safeskill.js`.
 
 ### Build from source
 
@@ -28,16 +28,16 @@ Requires Go 1.25.2 or later.
 ## Quick Start
 
 ```bash
-# Scan a local package directory
-safeskill scan ./some-package
+# Scan a local package directory (JSON, pretty, or SARIF 2.1.0)
+safeskill scan ./some-package --format pretty --explain
 
-# Intercept live npm installs (one-shot)
+# Intercept live npm installs with scoped env vars (leaves ~/.npmrc untouched)
 safeskill proxy wrap -- npm install express
 
 # Intercept with lifecycle (setup → Ctrl+C → teardown)
 safeskill proxy run
 
-# REST API for agent/CI integration
+# Authenticated loopback REST API for agent/CI integration
 safeskill api start
 ```
 
@@ -45,13 +45,13 @@ safeskill api start
 
 ### 1. Three Operational Modes
 
-SafeSkill runs in three independent modes, each sharing the same core scanner engine:
+SafeSkill runs in three independent modes, each sharing the same core scanner and correlation engine:
 
 | Mode | Command | Purpose |
 |------|---------|---------|
-| **Standalone Scan** | `safeskill scan <path>` | Offline directory scan — no network, no proxy |
-| **Proxy Interception** | `safeskill proxy start/run/wrap` | Transparent HTTP reverse proxy that intercepts `npm install` traffic |
-| **API Server** | `safeskill api start` | REST API for agent, CI, and programmatic integration |
+| **Standalone Scan** | `safeskill scan <path>` | Offline directory scan — supports JSON, pretty, SARIF 2.1.0, suppressions, and CI exit codes |
+| **Proxy Interception** | `safeskill proxy start/run/wrap` | Loopback HTTP reverse proxy (`127.0.0.1:8080`) that intercepts `.tgz`/`.tar.gz` traffic over HTTPS upstream |
+| **API Server** | `safeskill api start` | Bearer-authenticated loopback REST API (`127.0.0.1:9090`) for agent, CI, and programmatic integration |
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
@@ -67,14 +67,14 @@ SafeSkill runs in three independent modes, each sharing the same core scanner en
 │       ▼                 ▼                   ▼                ▼           │
 │  ┌──────────┐     ┌──────────┐        ┌────────┐      ┌──────────┐       │
 │  │ scanner/ │     │  proxy/  │        │  api/  │      │ report/  │       │
-│  └──────────┘     └──────────┘        └────────┘      └──────────┘       │
-│       │                 │                    │               │           │
+│  │ manifest/│     └──────────┘        └────────┘      └──────────┘       │
+│  └──────────┘           │                    │               │           │
 │       └─────────────────┴──── engine/ ───────┘───────────────┘           │
 │                              │                                           │
-│                         ┌────┴─────┐                                     │
-│                         │ rules/   │                                     │
-│                         │ (6 rules)│                                     │
-│                         └──────────┘                                     │
+│                         ┌────┴──────┐                                    │
+│                         │  rules/   │                                    │
+│                         │ (10 rules)│                                    │
+│                         └───────────┘                                    │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -83,150 +83,136 @@ SafeSkill runs in three independent modes, each sharing the same core scanner en
 ```
 safeskill scan ./some-package
   │
-  ├─ 1. scanner.Walk(root)
-  │      → Recursively walks directory tree
-  │      → Filters by source extensions: .js, .mjs, .cjs, .ts, .tsx, .sh, .bash, .py, .json
-  │      → Skips: node_modules/, .git/, .safeskill/
-  │      → Caps individual files at 1 MB
-  │      → Returns []string (file paths)
+  ├─ 1. scanner.WalkDetailed(root, 1MB)
+  │      → Recursively walks tree (fail-closed on fs errors; tracks skipped counts)
+  │      → Extensions: .js, .mjs, .cjs, .ts, .tsx, .sh, .bash, .ps1, .py, .yml, .yaml
+  │      → Basenames & scripts: Dockerfile, Makefile, and extensionless shebang (#!) files
+  │      → Skips: node_modules/, .git/, .safeskill/, symlinks, NUL-byte binaries (8 KB sniff)
+  │      → Files > 1 MB: flagged (SS-HYG-001) + head/tail scanned (256 KB + 256 KB)
   │
-  ├─ 2. scanner.NewPool(workers, rules).Run(files)
-  │      → Creates N goroutine workers (default 4)
-  │      → Workers read from a buffered jobs channel
-  │      → Each worker reads one file, runs all 6 builtin rules against content
-  │      → Each rule returns (matched, message) → Signal{Rule, Message, Severity}
-  │      → Results collected on a buffered results channel
+  ├─ 2. scanner.NewPool(workers, rules).RunWithRoot(root, files)
+  │      → package.json routed to manifest.ScanPackageJSON() (ignores metadata URLs; scans scripts)
+  │      → Other .json files skipped as pure data
+  │      → JS/TS comments (// and /* */) blanked before code rules
+  │      → Runs 10 precompiled []byte rules with literal prefilters + bounded decode-and-rescan
+  │      → Records {RuleID, Rule, Kind, CWE, File, Line, Col, Snippet, Count, DecodedFrom}
   │
   ├─ 3. scanner.Aggregate(results)
-  │      → Deduplicates signals by "Rule:Message" composite key
-  │      → Sorts signals by severity descending
-  │      → Sums all unique severities → raw score
+  │      → Preserves per-file findings grouped by (RuleID, File, DecodedFrom) with hit counts
+  │      → Applies active suppressions from .safeskill/allow.json
   │
-  ├─ 4. engine.ApplyBoosts(signals, score)
-  │      → Combination boosts (when co-occurring signals detected)
+  ├─ 4. engine.Score(signals, ruleWeights)
+  │      → Applies optional .safeskill/config.json rule weight overrides
+  │      → Same-file capability + threat correlation boosts
   │      → Critical override (severity ≥ 80 → score = 100)
   │
   ├─ 5. engine.Classify(score)
-  │      → 0–29: SAFE, 30–69: WARNING, 70+: BLOCKED
+  │      → 0–29: SAFE, 30–69: WARNING, 70+: BLOCKED (or custom threshold)
   │
   └─ 6. report.New(signals, score, status)
-       → Generates UUID v4 report ID (RFC 4122, version 4)
-       → Outputs formatted JSON to stdout
-       → Optionally writes to file (--output flag)
+         → UUID v4 report ID, schema/tool/ruleset versions, UTC timestamp, duration, secret redaction
+         → Outputs JSON (--format json), human summary (--format pretty), or SARIF 2.1.0 (--format sarif)
+         → Exits 0 (pass), 1 (warning with --fail-on warning), 2 (blocked), or 3 (error)
 ```
 
 ### 3. Data Flow: Proxy Interception
 
 ```
-npm install malicious-skill/package
+npm install malicious-package
   │
-  ▼  HTTP request to registry.npmjs.org
+  ▼  HTTP request to 127.0.0.1:8080 (upstream remains https://registry.npmjs.org)
   │
-safeskill proxy (listening on :8080)
+safeskill proxy (127.0.0.1:8080)
   │
   ├─ 1. handler(w, r) intercepts every request
+  │      → Strips Authorization/Cookie/Proxy-Authorization on non-HTTPS upstreams or cross-host redirects
+  │      → Refuses https → http downgrade redirects; pooled http.Transport with TLS 1.2+
   │
   ├─ 2. isTarballURL(r.URL.Path)
-  │      → Checks for .tgz or .tar.gz suffix
-  │      → NO → forward to upstream registry unmodified (passthrough)
-  │      → YES → interception begins
+  │      → Checks .tgz / .tar.gz suffix (NO → ReverseProxy passthrough unmodified)
   │
-  ├─ 3. Fetch tarball from upstream registry
-  │      → New HTTP request with preserved headers (Accept, User-Agent, etc.)
-  │      → 30-second client timeout
-  │      → 100 MB LimitReader on response body (OOM protection)
+  ├─ 3. Fetch tarball from upstream registry (30s timeout, 100 MB cap)
   │
   ├─ 4. isTarballContent(resp)
-  │      → Checks Content-Type header (application/gzip, application/x-tar, etc.)
-  │      → NOT a tarball → writeAllowResponse → forward original response unmodified
+  │      → Unrecognized Content-Type on 200 OK → fail-closed HTTP 403 JSON (unless --allow-unknown-type)
   │
-  ├─ 5. Cache lookup
-  │      → SHA256 hash of full tarball body
-  │      → Check .safeskill/cache/{hash}.json
-  │      → HIT → skip extraction + scan, use cached Report
-  │      → MISS → continue to extraction
+  ├─ 5. Cache lookup (.safeskill/cache/{sha256}.json)
+  │      → Verified via entry Hash match + HMAC-SHA256 (.hmac.key, 0600 perms)
   │
-  ├─ 6. ScanTarballInMemory(body, workers)
-  │      → gzip.NewReader → tar.NewReader → streaming extraction
-  │      → Safety guards applied inline (see section 7)
-  │      → Each file read into memory buffer → run all 6 rules → discard buffer
-  │      → No temp files, no disk writes, no cleanup
+  ├─ 6. ScanTarballInMemoryWithWeights(body, workers, ruleWeights)
+  │      → Bounded by MaxConcurrentScans semaphore (default 4) & MaxInFlightBytes (256 MB → 503)
+  │      → Streams gzip → tar entries in-memory; skips non-source files unless extensionless shebang
+  │      → Enforces zip-slip, depth ≤ 10, 50 MB total cap, and 256 KB head+tail scan on >1 MB entries
+  │      → Runs same ScanBytes → Aggregate → Score → Classify → Report pipeline
   │
-  ├─ 7. Parallel worker pool
-  │      → Goroutines scan in-memory buffers concurrently
-  │      → Aggregate → Boost → Classify → Report (same pipeline as standalone)
+  ├─ 7. Store HMAC-signed cache entry & persist report (0700 dirs / 0600 files)
   │
-  ├─ 8. Cache result → cc.Store(hash, report)
-  │
-  ├─ 9. Persist report → report.Save(".safeskill/reports", report)
-  │
-  ├─ 10. Decision
-  │      → Check: result.Status == BLOCKED? OR result.Score >= custom threshold?
-  │      │
-  │      ├─ BLOCKED → writeBlockResponse(w, result)
-  │      │    → HTTP 403 Forbidden
-  │      │    → JSON body: {reason, status:"BLOCKED", risk, signals, report_id}
-  │      │    → Log: "[pkg] BLOCKED risk=N signals=M"
-  │      │
-  │      └─ ALLOWED → writeAllowResponse(w, code, headers, body)
-  │           → Original status code + headers (hop-by-hop filtered)
-  │           → Original tarball body forwarded to npm
-  │           → Log: "[pkg] SAFE|WARNING risk=N signals=M"
-  │
-  └─ npm receives either original tarball or 403 JSON
+  └─ 8. Enforce decision: HTTP 403 JSON on BLOCKED, or forward original tarball with hop-by-hop stripped
 ```
 
 ### 4. Data Flow: API Server
 
 ```
-safeskill api start → listens on :9090
+safeskill api start → listens on 127.0.0.1:9090 (prints per-session bearer token)
+
+Security middleware:
+  ├─ Host header validation (loopback / configured host only — blocks DNS rebinding)
+  ├─ Explicit Origin allowlist (rejects unapproved browser origins; no wildcard CORS)
+  ├─ Constant-time Authorization: Bearer <token> check (401 on missing/invalid)
+  └─ 1 MB http.MaxBytesReader body cap + HTTP server timeouts
 
 POST /scan                  POST /scan-install          GET /report/{id}
   │                           │                           │
-  ├─ Decode {path}            ├─ Decode {path}            ├─ report.Load(dir, id)
-  ├─ proxy.RunScan(path)      ├─ proxy.RunScan(path)      └─ JSON encoded Report
-  ├─ report.Save(report)      ├─ report.Save(report)
-  └─ full Report JSON         └─ compact JSON
-                               {report_id, action, risk}
+  ├─ Decode {path}            ├─ Decode {path}            ├─ Validate UUID v4 (400 if invalid)
+  ├─ proxy.RunScan(path)      ├─ proxy.RunScan(path)      ├─ report.Load(dir, id)
+  ├─ report.Save(report)      ├─ report.Save(report)      └─ JSON encoded Report (404 if missing)
+  └─ full Report JSON         └─ {report_id, action, risk}
 ```
 
 ### 5. Detection Pipeline (Core Components)
 
 | Component | Package | File | Responsibility |
 |-----------|---------|------|----------------|
-| `Walk()` | `scanner/` | `traversal.go:29` | Filesystem recursion, ext/limit/skip filtering |
-| `Pool.Run()` | `scanner/` | `pool.go:31` | Fan-out worker pool with buffered channels + WaitGroup |
-| `Aggregate()` | `scanner/` | `aggregator.go:9` | Dedup, sort, additive scoring |
-| `ApplyBoosts()` | `engine/` | `boosts.go:5` | Combo bonuses + critical override |
-| `Classify()` | `engine/` | `decision.go:9` | Threshold classification (SAFE/WARNING/BLOCKED) |
-| `Report{}` | `report/` | `report.go:14` | UUID v4 generation, JSON marshaling, disk Save/Load |
+| `WalkDetailed()` | `scanner/` | `traversal.go` | Fail-closed dir walk, extension/shebang filter, skip & oversized tracking |
+| `Pool.RunWithRoot()` | `scanner/` | `pool.go` | 8 KB binary sniff, worker pool (`1..64`), read-error collection |
+| `ScanBytes()` | `scanner/` | `scan.go` | Manifest routing, JS comment stripping, rules + decode-rescan, `line:col`/snippet |
+| `ScanPackageJSON()` | `manifest/` | `manifest.go` | Structural `package.json` lifecycle script analysis (`preinstall`..`prepublishOnly`) |
+| `DecodeAndNormalize()` | `rules/` | `decode.go` | Bounded decoder (`\xNN`, `\uNNNN`, `fromCharCode`, `atob`/`Buffer.from`, concat) |
+| `Aggregate()` | `scanner/` | `aggregator.go` | Per-file dedup `(RuleID, File, DecodedFrom)` with occurrence counts |
+| `Score()` | `engine/` | `boosts.go` | Rule weight overrides + same-file capability/threat correlation + critical override |
+| `Classify()` | `engine/` | `decision.go` | Threshold classification (`SAFE` / `WARNING` / `BLOCKED`) |
+| `Report{}` | `report/` | `report.go`, `sarif.go` | UUID v4 validation, metadata, token redaction, JSON & SARIF 2.1.0, `0600` Save/Load |
 
-### 6. Detection Rules (6 Built-in)
+### 6. Detection Rules (10 Built-in + Manifest)
 
-| Rule | Severity | Constant | Patterns Detected |
-|------|----------|----------|-------------------|
-| **ShellExec** | 80 (Critical) | `SeverityCritical` | `curl \| sh`, `wget \| bash` |
-| **DynamicEval** | 50 (High) | `SeverityHigh` | `eval(`, `new Function(` |
-| **NetworkAccess** | 30 (Medium) | `SeverityMedium` | `fetch(`, `axios`, `XMLHttpRequest`, `http://` URLs, `require('net')` |
-| **EnvAccess** | 30 (Medium) | `SeverityMedium` | `process.env`, `os.environ`, `getenv(`, `$ENV{` |
-| **Obfuscation** | 30 (Medium) | `SeverityMedium` | Base64 strings (40+ chars), lines >500 characters |
-| **ChildProcess** | 10 (Low) | `SeverityLow` | `exec(`, `spawn(`, `child_process` |
+| ID | Rule | Kind | Severity | CWE | Patterns / Behavior |
+|----|------|------|----------|-----|---------------------|
+| `SS-EXEC-001` | **ShellExec** | Threat | 80 (Critical) | `CWE-78` | `curl`/`wget` piped to `sh`/`bash`/`python`/`node`/`perl`/`ruby`/`php`, `bash -c`, PowerShell `iwr \| iex` |
+| `SS-CI-001` | **CIWorkflowAbuse** | Threat | 80 (Critical) | `CWE-94` | `.github/workflows/*.yml`: `pull_request_target` + PR head checkout, or pipe-to-shell |
+| `SS-EVAL-001` | **DynamicEval** | Capability | 50 (High) | `CWE-94` | `eval(`, `new Function(` (also catches obfuscated bracket sinks after decoding) |
+| `SS-CRED-001` | **SensitiveCredAccess** | Threat | 50 (High) | `CWE-522` | `.npmrc`, `.ssh/id_*`, `.aws/credentials`, `/etc/passwd`, `/etc/shadow`, `.git-credentials` |
+| `SS-NET-002` | **SuspiciousEndpoint** | Threat | 50 (High) | `CWE-200` | Discord/Slack webhooks, Telegram bot API, Pastebin, `webhook.site`, ngrok, raw IPv4 HTTP URLs |
+| `SS-PY-001` | **PythonExecRisk** | Threat | 50 (High) | `CWE-94` | `.py`: `pickle.loads`, `marshal.loads`, `subprocess.*(shell=True)`, `setup.py` `cmdclass=` |
+| `SS-OBF-001` | **Obfuscation** | Threat | 30 (Medium) | `CWE-506` | Charset-gated Shannon entropy (`>=4.2`), `>500`-char lines (skipped on `.min.js`/`dist/`/`build/`); ignores SRI hashes & data URIs |
+| `SS-PROC-001` | **ChildProcess** | Capability | 20 (Low) | `CWE-78` | `exec(`, `spawn(`, `child_process` |
+| `SS-NET-001` | **NetworkAccess** | Capability | 15 (Low) | `CWE-200` | `fetch(`, `axios`, `XMLHttpRequest`, `require('http'|'https'|'net'|'dgram'|'dns')`, `dns.resolve` (ignores passive URLs/JSON metadata) |
+| `SS-ENV-001` | **EnvAccess** | Capability | 15 (Low) | `CWE-200` | `process.env`, `os.environ`, `getenv(`, `$ENV{` (allowlists benign `NODE_ENV`, `CI`, `DEBUG`, `PORT`, `HOST`, `TZ`, `LANG`, etc.) |
 
-All rules are stateless structs implementing the `types.Rule` interface and registered in `rules.BuiltinRules()` (`internal/rules/registry.go`).
+Additional dynamic rules emitted during scanning: `SS-MAN-000` (`MalformedManifest`), `SS-HOOK-002` (`LifecycleInlineExec`), `SS-HOOK-003` (`LifecycleRemoteFetch`), `SS-OBF-002` (decoded obfuscation sink), and `SS-HYG-001` (`OversizedFile`).
 
-### 7. Tarball Extraction Safety Guards
+### 7. Tarball Extraction & Proxy Safety Guards
 
-Applied during proxy-mode tarball streaming (`internal/proxy/scan_inmem.go`):
+Applied during proxy-mode tarball streaming (`internal/proxy/scan_inmem.go`, `server.go`):
 
 | Guard | Limit | Implementation |
 |-------|-------|----------------|
-| Zip-slip protection | — | `isSubPath()` verifies resolved path stays under extraction root |
-| Max extraction depth | 10 levels | `relDepth()` counts path separators from root directory |
-| Per-file size limit | 1 MB | `hdr.Size > maxExtractSize` → file skipped |
-| Total extraction limit | 50 MB | Cumulative `totalWritten` tracker rejects overflow |
-| Symlink escape detection | — | Symlink target resolved and checked against root boundary |
-| HTTP client timeout | 30s | `http.Client{Timeout: 30 * time.Second}` on upstream fetch |
-| Response body limit | 100 MB | `io.LimitReader(resp.Body, maxTotalExtract*2)` |
+| Zip-slip protection | — | `isSubPath()` verifies archive entry paths stay inside root |
+| Max extraction depth | 10 levels | `relDepth()` counts path separators from root |
+| Per-file size handling | 1 MB | Oversized source entries emit `SS-HYG-001` and stream-scan 256 KB head + 256 KB tail |
+| Total extraction limit | 50 MB | Cumulative `totalRead` tracker fails closed on overflow |
+| Scan concurrency & RAM | 4 scans / 256 MB | `scanSem` semaphore + `inFlightBytes` atomic budget (`503` on saturation) |
+| HTTP client & TLS | 30s / TLS 1.2+ | Pooled `http.Transport`, `MinVersion: tls.VersionTLS12`, 100 MB response `LimitReader` |
+| Safe redirects & auth | — | Refuses `https → http` downgrade; strips `Authorization`/`Cookie` on non-HTTPS or cross-host redirects |
 | Hop-by-hop header strip | 7 headers | `Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Proxy-*` |
 
 ### 8. Caching System
@@ -234,32 +220,30 @@ Applied during proxy-mode tarball streaming (`internal/proxy/scan_inmem.go`):
 | Property | Detail |
 |----------|--------|
 | **Cache key** | SHA256 hash of full tarball body |
-| **Storage location** | `.safeskill/cache/{sha256hash}.json` |
-| **Storage format** | JSON: `{hash, report, timestamp}` |
-| **Default TTL** | 24 hours |
-| **TTL = 0** | Cache disabled |
-| **Pruning** | `Cache.Prune()` runs on startup, removes expired entries |
-| **Sources** | `internal/cache/cache.go` — 100 lines, zero dependencies |
+| **Storage location** | `.safeskill/cache/{sha256hash}.json` (`0700` dir, `0600` files) |
+| **Integrity** | Verified via `entry.Hash == hash` and HMAC-SHA256 using `.safeskill/cache/.hmac.key` (`0600`) |
+| **Default TTL** | 24 hours (`0` = disabled) |
+| **Pruning** | `Cache.Prune()` runs on startup, removing expired `.json` entries while keeping `.hmac.key` |
 
 ### 9. Scoring & Decision Model
 
 ```
-Raw score = ∑(severity of each unique signal)
+Base score = ∑(effective severity of each unique RuleID, applying .safeskill/config.json overrides)
 
-Combination boosts (applied after raw sum):
-  Obfuscation + DynamicEval        → +30
-  NetworkAccess + EnvAccess        → +25
+Same-file capability + threat correlation boosts:
+  Obfuscation + DynamicEval                           → +30
+  EnvAccess + (NetworkAccess | SuspiciousEndpoint)    → +40
+  SensitiveCredAccess + (Network | Eval)              → +40
+  DynamicEval + (SuspiciousEndpoint | Net+Env)        → +25
 
-Critical override (applied after boosts):
-  Any signal with severity ≥ 80    → score = 100 (instant BLOCKED)
+Critical override:
+  Any active signal with severity ≥ 80                → score = 100 (instant BLOCKED)
 
 Final classification:
-   0–29   → SAFE     (green)   — forwarded to npm
-  30–69   → WARNING  (yellow)  — forwarded with logged report
-  70+     → BLOCKED  (red)     — HTTP 403, install blocked
+   0–29   → SAFE     (green)   — exit 0 / forwarded to npm
+  30–69   → WARNING  (yellow)  — exit 0 (or 1 with --fail-on warning) / forwarded with logged report
+  70+     → BLOCKED  (red)     — exit 2 / HTTP 403 in proxy mode
 ```
-
-The scoring pipeline is in `internal/engine/decision.go` and `internal/engine/boosts.go`. Threshold is hardcoded at 70 but overridable via `--threshold` flag or config file.
 
 ## Commands Reference
 
@@ -268,7 +252,7 @@ The scoring pipeline is in `internal/engine/decision.go` and `internal/engine/bo
 Scan a local directory for malicious patterns.
 
 ```bash
-safeskill scan ./path/to/package --workers 8 --output report.json
+safeskill scan ./path/to/package --format pretty --explain --output report.json
 ```
 
 | Flag | Default | Description |
@@ -277,7 +261,7 @@ safeskill scan ./path/to/package --workers 8 --output report.json
 | `--output` | "" | Write report to file path (`0600`) |
 | `--format` | `json` | Output format: `json` \| `pretty` \| `sarif` |
 | `--explain` | false | Print detailed signal/location/suppression breakdown |
-| `--fail-on` | `blocked` | Exit non-zero threshold: `none` \| `warning` \| `blocked` |
+| `--fail-on` | `blocked` | Exit non-zero threshold: `none` \| `warning` \| `blocked` (`0` pass, `1` warn, `2` block, `3` error) |
 
 ### `proxy start`
 
@@ -308,7 +292,7 @@ Accepts the same flags as `proxy start`.
 
 ### `proxy wrap -- <npm command>`
 
-Inject scoped `npm_config_*` env vars → start proxy → run npm command → stop proxy (leaves global `~/.npmrc` untouched).
+Inject scoped `npm_config_*` env vars (`npm_config_registry`, `npm_config_replace_registry_host=always`) → warn on external lockfile/scoped registries → start proxy → run command → stop proxy (leaves global `~/.npmrc` untouched).
 
 ```bash
 safeskill proxy wrap -- npm install express
@@ -351,16 +335,20 @@ safeskill report 0095f96f-58a4-4af7-a19d-93d60accfea8
 
 Reports are loaded from `.safeskill/reports/{id}.json`.
 
-## Configuration
+## Configuration & Suppressions
 
-SafeSkill reads an optional JSON config file from `.safeskill/config.json` in the working directory. CLI flags override config values.
+SafeSkill reads optional JSON config from `.safeskill/config.json` (used across `scan`, `proxy`, and `api`; malformed config aborts startup) and optional suppressions from `.safeskill/allow.json`. CLI flags override config values.
 
-### Config file schema
+### `.safeskill/config.json`
 
 ```json
 {
   "threshold": 50,
   "workers": 8,
+  "rules": {
+    "SS-PROC-001": 0,
+    "SS-NET-001": 20
+  },
   "proxy": {
     "port": 8080,
     "upstream": "https://registry.npmjs.org"
@@ -375,180 +363,160 @@ SafeSkill reads an optional JSON config file from `.safeskill/config.json` in th
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `threshold` | int | 0 (engine default: 70) | Score threshold for blocking. 0 = use engine default |
-| `workers` | int | 4 | Number of concurrent scan workers |
+| `workers` | int | `min(CPU,16)` | Number of concurrent scan workers |
+| `rules` | map[string]int | `{}` | Per-RuleID or rule-name severity overrides (`0` disables the rule) |
 | `proxy.port` | int | 8080 | Proxy listen port |
 | `proxy.upstream` | string | `https://registry.npmjs.org` | Upstream registry URL |
 | `cache.enabled` | bool | true | Enable SHA256 tarball result caching |
-| `cache.ttl` | string | `"24h"` | Cache TTL in Go duration format (0 = caching disabled) |
+| `cache.ttl` | string | `"24h"` | Cache TTL in Go duration format (`"0"` = caching disabled) |
 
 Merge priority: **hardcoded defaults < config file < CLI flags**.
+
+### `.safeskill/allow.json`
+
+```json
+{
+  "suppressions": [
+    {
+      "rule_id": "SS-NET-001",
+      "path": "src/*.js",
+      "reason": "Expected API client HTTP requests",
+      "expires": "2027-01-01"
+    }
+  ]
+}
+```
+
+Expired suppressions are automatically ignored with a warning on `stderr`, and suppressed counts are recorded in `Report.Skipped.Suppressed`.
 
 ## Project Structure
 
 ```
 cmd/
 └── safeskill/
-    └── main.go              # CLI entry — flag-based subcommand dispatch (scan/proxy/api/report)
+    ├── main.go              # CLI entry — scan / proxy / api / report + scoped proxy wrap
+    └── main_test.go         # Config fail-closed, allowlist, wrap env, and lockfile warning tests
 
 internal/
 ├── api/
-│   ├── server.go            # HTTP API server (port 9090, graceful shutdown)
+│   ├── server.go            # Loopback HTTP API server, bearer auth, Host/Origin/body middleware
 │   └── handlers.go          # POST /scan, POST /scan-install, GET /report/{id}
 ├── cache/
-│   └── cache.go             # SHA256 tarball hashing, disk cache with TTL pruning
+│   ├── cache.go             # SHA256 tarball caching with HMAC-SHA256 integrity + TTL pruning
+│   └── cache_test.go
 ├── cli/
-│   └── color.go             # ANSI color helpers, terminal detection, block prompt format
+│   ├── color.go             # ANSI formatting, FormatPretty, ExitCodeForStatus (0/1/2/3)
+│   └── color_test.go
 ├── config/
-│   └── config.go            # .safeskill/config.json loader with CacheTTL() parser
+│   ├── config.go            # .safeskill/config.json loader, DefaultWorkers(), CacheTTL()
+│   ├── allow.go             # .safeskill/allow.json expiring suppression filter
+│   └── *_test.go
+├── corpus/
+│   ├── corpus_test.go       # 34-fixture MITRE/OWASP Recall (>=95%) & FP (<=2%) CI gate
+│   └── mutate_test.go       # Adversarial mutation parity across RunScan, tarball, and API
 ├── engine/
 │   ├── decision.go          # Classify(): SAFE/WARNING/BLOCKED threshold logic
-│   └── boosts.go            # ApplyBoosts(): combo bonuses + critical severity override
+│   └── boosts.go            # Score(): rule weight overrides, same-file correlation, ApplyBoosts()
+├── manifest/
+│   ├── manifest.go          # Structural package.json parser & lifecycle script analyzer
+│   ├── manifest_test.go
+│   └── fuzz_test.go
 ├── proxy/
-│   ├── server.go            # HTTP reverse proxy server, handler, tarball intercept flow
-│   ├── scan_inmem.go        # In-memory tarball streaming + parallel rule scanning
-│   ├── extract.go           # On-disk tar+gzip extraction for API/standalone mode
+│   ├── server.go            # Loopback reverse proxy, TLS 1.2+ transport, concurrency/byte limits
+│   ├── scan_inmem.go        # In-memory tarball streaming, shebang & >1 MB head+tail scanning
+│   ├── extract.go           # On-disk tar+gzip extraction with zip-slip/symlink guards
 │   ├── tarball.go           # URL/Content-Type tarball detection, package name extraction
-│   ├── pipeline.go          # RunScan() — Walk → Pool → Aggregate → Boost → Classify → Report
+│   ├── pipeline.go          # RunScan() — WalkDetailed → Pool → Aggregate → Score → Classify → Report
 │   ├── respond.go           # writeAllowResponse / writeBlockResponse (HTTP 403 JSON)
-│   └── log.go               # Structured per-package logging to stderr
+│   ├── log.go               # Structured per-package logging to stderr
+│   └── fuzz_test.go
 ├── report/
-│   └── report.go            # Report struct, UUID v4, JSON marshal, Save/Load to disk
+│   ├── report.go            # Report struct, UUID v4 validation, redaction, 0600 Save/Load
+│   └── sarif.go             # SARIF 2.1.0 formatter
 ├── rules/
-│   ├── shell_exec.go        # curl|sh, wget|bash detection (Critical)
-│   ├── dynamic_eval.go      # eval(), new Function() detection (High)
-│   ├── network.go           # fetch, axios, XMLHttpRequest, URL detection (Medium)
-│   ├── env_access.go        # process.env, os.environ detection (Medium)
-│   ├── obfuscation.go       # base64, long line detection (Medium)
-│   ├── child_process.go     # exec(), spawn() detection (Low)
-│   └── registry.go          # BuiltinRules() — returns all 6 rule instances
+│   ├── helpers.go           # Shared patternSpec matching with literal prefilters
+│   ├── shell_exec.go        # SS-EXEC-001 (curl/wget/iwr pipe-to-interpreter, bash -c)
+│   ├── dynamic_eval.go      # SS-EVAL-001 (eval, new Function)
+│   ├── sensitive_cred.go    # SS-CRED-001 (.npmrc, .ssh, .aws, /etc/passwd)
+│   ├── suspicious_endpoint.go # SS-NET-002 (webhooks, pastebin, ngrok, raw IPv4)
+│   ├── ecosystem.go         # SS-CI-001 (.github/workflows) & SS-PY-001 (Python/setup.py)
+│   ├── network.go           # SS-NET-001 (fetch, axios, XHR, http/net/dns APIs)
+│   ├── env_access.go        # SS-ENV-001 (env var reads with benign key allowlist)
+│   ├── obfuscation.go       # SS-OBF-001 (Shannon entropy + line length + minified awareness)
+│   ├── decode.go            # Bounded decode-and-rescan (\xNN, \uNNNN, fromCharCode, base64, concat)
+│   ├── child_process.go     # SS-PROC-001 (exec, spawn, child_process)
+│   ├── registry.go          # BuiltinRules() — returns all 10 rule instances
+│   └── fuzz_test.go
 ├── scanner/
-│   ├── traversal.go         # Walk() — recursive dir walk with ext filter, skip dirs, size limit
-│   ├── pool.go              # Pool — concurrent worker pool (buffered channels, WaitGroup)
-│   └── aggregator.go        # Aggregate() — dedup, sort, additive scoring
+│   ├── traversal.go         # WalkDetailed() — ext/basename/shebang filter, error & skip tracking
+│   ├── pool.go              # Pool — 8 KB binary sniff, concurrent worker pool, error collection
+│   ├── scan.go              # ScanBytes() — manifest routing, comment stripping, decode-rescan
+│   ├── comments.go          # stripJSComments() — blanks // and /* */ preserving line/col offsets
+│   ├── oversized.go         # ReadHeadTailFile() & ScanOversizedBytes() (>1 MB head+tail scan)
+│   └── aggregator.go        # Aggregate() — per-file grouping with location, snippet, and count
 └── types/
-    ├── rule.go              # Rule interface, severity constants (Low/Medium/High/Critical)
-    └── signal.go            # Signal struct (Rule, Message, Severity)
+    ├── rule.go              # Rule interface ([]byte), SignalKind, Confidence & Severity constants
+    └── signal.go            # Signal struct (RuleID, Kind, CWE, File, Line, Col, Snippet, Count)
 
 testdata/
-├── safe-pkg/
-│   └── index.js             # Benign test package (no signals)
-├── suspicious-pkg/
-│   └── evil.js              # Malicious test package (triggers all 6 rules)
-└── fixtures/
-    └── .gitkeep
+├── safe-pkg/                # Benign fixture
+├── suspicious-pkg/          # Malicious fixture
+└── corpus/                  # 34-fixture MITRE ATT&CK / OWASP malicious + benign FP corpus
 
-bin/                          # Platform binaries (shipped via npm package)
+bin/
+├── safeskill.js             # Cross-platform Node bin shim (resolves safeskill.exe / safeskill)
 ├── safeskill-darwin
 ├── safeskill-linux
 ├── safeskill-win.exe
 └── .gitkeep
 
-install.js                    # npm postinstall — verifies SHA256SUMS (if present) and copies platform binary
-package.json                  # npm package safe-skill-cli (v1.0.0)
-go.mod                        # Go module: safeskill (Go 1.25.2, zero external dependencies)
-```
-
-## Detection Rules Detail
-
-### ShellExec (Severity: 80 — Critical)
-
-Detects pipelines that download and execute remote code:
-
-```go
-patterns: []string{
-    `curl\s.*\|.*\s?(?:ba)?sh`,
-    `wget\s.*\|.*\s?(?:ba)?sh`,
-}
-```
-
-### DynamicEval (Severity: 50 — High)
-
-Detects dynamic code evaluation:
-
-```go
-patterns: []string{
-    `\beval\s*\(`,
-    `new\s+Function\s*\(`,
-}
-```
-
-### NetworkAccess (Severity: 30 — Medium)
-
-Detects outbound network requests from within the package:
-
-```go
-patterns: []string{
-    `\bfetch\s*\(`,
-    `\baxios\b`,
-    `XMLHttpRequest`,
-    `https?://[^\s"'\)]+`,
-    `require\(['"]https?`,
-    `require\(['"]net['"]`,
-}
-```
-
-### EnvAccess (Severity: 30 — Medium)
-
-Detects environment variable access:
-
-```go
-patterns: []string{
-    `process\.env`,
-    `os\.environ`,
-    `\bgetenv\s*\(`,
-    `\$ENV\{`,
-}
-```
-
-### Obfuscation (Severity: 30 — Medium)
-
-Detects obfuscated payloads:
-
-```go
-- base64 strings ≥ 40 characters   → regex: [A-Za-z0-9+/]{40,}={0,2}
-- single lines > 500 characters    → line length check
-```
-
-### ChildProcess (Severity: 10 — Low)
-
-Detects child process spawning — primarily a telemetry signal:
-
-```go
-patterns: []string{`\bexec\s*\(`, `\bspawn\s*\(`, `child_process`}
+install.js                   # npm postinstall — verifies SHA256SUMS (if present) and copies platform binary
+package.json                 # npm package safe-skill-cli (v1.0.0)
+go.mod                       # Go module: safeskill (Go 1.25.2, zero external dependencies)
 ```
 
 ## Rule Authoring
 
-Custom rules implement the `types.Rule` interface:
+Custom rules implement the `types.Rule` interface (`[]byte`-based, precompiled regexes recommended):
 
 ```go
-import "safeskill/internal/types"
+import (
+	"bytes"
+	"safeskill/internal/types"
+)
 
 type MyRule struct{}
 
-func (r MyRule) Name() string                   { return "MyCustomRule" }
-func (r MyRule) Severity() int                  { return types.SeverityMedium }
-func (r MyRule) Check(content string) (bool, string) {
-    // Return (matched, message) if the pattern is found
-    return strings.Contains(content, "dangerous"), "uses dangerous pattern"
+func (r MyRule) ID() string           { return "SS-CUSTOM-001" }
+func (r MyRule) Name() string         { return "MyCustomRule" }
+func (r MyRule) CWE() string          { return "CWE-200" }
+func (r MyRule) Kind() types.SignalKind { return types.KindThreat }
+func (r MyRule) Confidence() float64  { return types.ConfidenceMedium }
+func (r MyRule) Severity() int        { return types.SeverityMedium }
+
+func (r MyRule) Check(content []byte) (bool, string) {
+	if bytes.Contains(content, []byte("dangerous")) {
+		return true, "uses dangerous pattern"
+	}
+	return false, ""
+}
+
+func (r MyRule) FindMatches(content []byte) []types.Match {
+	idx := bytes.Index(content, []byte("dangerous"))
+	if idx == -1 {
+		return nil
+	}
+	return []types.Match{{
+		Offset:     idx,
+		Length:     len("dangerous"),
+		Message:    "uses dangerous pattern",
+		Kind:       r.Kind(),
+		Confidence: r.Confidence(),
+	}}
 }
 ```
 
-Register by adding to `rules.BuiltinRules()` in `internal/rules/registry.go`:
-
-```go
-func BuiltinRules() []types.Rule {
-    return []types.Rule{
-        ShellExecRule{},
-        DynamicEvalRule{},
-        NetworkRule{},
-        EnvAccessRule{},
-        ObfuscationRule{},
-        ChildProcessRule{},
-        MyRule{},  // <-- add your custom rule
-    }
-}
-```
+Register by adding to `rules.BuiltinRules()` in `internal/rules/registry.go`.
 
 Severity constants:
 
@@ -563,19 +531,22 @@ Severity constants:
 
 - **Local-first** — no cloud dependency, no data exfiltration. Every scan runs entirely on your machine.
 - **Deterministic** — same package always produces the same verdict (no AI/ML). Output is reproducible.
-- **Fast** — concurrent worker pool targets <1–2s scan time. Pure in-memory streaming for proxy mode avoids disk I/O entirely.
-- **Safe** — never executes scanned code. Zip-slip, symlink, depth, and size limits enforced on all extractions.
-- **Agent-friendly** — structured JSON output (report ID, risk score, signals, summary) for machine consumption. REST API for agent/CI integration.
+- **Fast** — `[]byte` precompiled rules with literal prefilters, 8 KB binary sniff, and in-memory streaming for proxy mode.
+- **Safe** — never executes scanned code. Zip-slip, symlink, depth, concurrency, memory, and size limits enforced.
+- **Agent-friendly** — structured JSON and SARIF 2.1.0 outputs, CI exit codes (`0/1/2/3`), and bearer-authenticated loopback REST API.
 - **Zero dependencies** — pure Go standard library. No cobra, no uuid, no external frameworks. Single `go.mod` line.
 
 ## Development
 
 ```bash
-go test -count=1 ./...                        # run all unit + integration tests
-go test -race -count=1 ./...                  # run with race detector
-go test -bench=. -benchmem ./internal/proxy/  # run benchmarks (Walk, Pool, Extract, Pipeline)
-go vet ./...                                  # static analysis
-go build ./cmd/safeskill/                     # build binary
+go test -count=1 ./...                                         # run all unit, corpus & integration tests
+go test -race -count=1 ./...                                   # run with race detector
+go test -fuzz=FuzzScanTarballInMemory -fuzztime=10s ./internal/proxy/
+go test -fuzz=FuzzDecodeAndObfuscation -fuzztime=10s ./internal/rules/
+go test -fuzz=FuzzScanPackageJSON -fuzztime=10s ./internal/manifest/
+go test -bench=. -benchmem ./internal/proxy/                   # run benchmarks (Walk, Pool, Extract, Pipeline)
+go vet ./...                                                   # static analysis
+go build ./cmd/safeskill/                                      # build binary
 ```
 
 ## Changelog
