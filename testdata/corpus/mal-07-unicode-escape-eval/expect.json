@@ -1,0 +1,1 @@
+{"id":"mal-07-unicode-escape-eval","category":"malicious","mitre":["T1027"],"owasp":["A03:2021"],"expected_status":"BLOCKED","baseline_enforced":false}

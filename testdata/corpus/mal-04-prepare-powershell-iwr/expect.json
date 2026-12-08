@@ -1,0 +1,1 @@
+{"id":"mal-04-prepare-powershell-iwr","category":"malicious","mitre":["T1195.002","T1059.001"],"owasp":["SC-01"],"expected_status":"BLOCKED","baseline_enforced":false}

@@ -1,0 +1,1 @@
+{"id":"mal-01-curl-pipe-sh","category":"malicious","mitre":["T1059.004"],"owasp":["A03:2021"],"expected_status":"BLOCKED","baseline_enforced":true}

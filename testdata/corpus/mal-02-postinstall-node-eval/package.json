@@ -1,0 +1,1 @@
+{"name":"mal-02","version":"1.0.0","scripts":{"postinstall":"node -e \"require(\u0027child_process\u0027).exec(\u0027whoami\u0027)\""}}

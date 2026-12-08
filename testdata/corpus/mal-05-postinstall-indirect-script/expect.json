@@ -1,0 +1,1 @@
+{"id":"mal-05-postinstall-indirect-script","category":"malicious","mitre":["T1195.002","T1552"],"owasp":["SC-01"],"expected_status":"BLOCKED","baseline_enforced":false}

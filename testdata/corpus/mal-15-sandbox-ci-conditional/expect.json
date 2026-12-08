@@ -1,0 +1,1 @@
+{"id":"mal-15-sandbox-ci-conditional","category":"malicious","mitre":["T1497","T1027"],"owasp":["SC-02"],"expected_status":"BLOCKED","baseline_enforced":true}
