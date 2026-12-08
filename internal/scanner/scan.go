@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"safeskill/internal/manifest"
 	"safeskill/internal/types"
 )
 
@@ -15,6 +16,19 @@ const maxSnippetRunes = 80
 // ScanBytes runs all rules against content and returns location-aware signals grouped per rule within the file.
 func ScanBytes(relPath string, content []byte, ruleList []types.Rule) []types.Signal {
 	normPath := filepath.ToSlash(relPath)
+	base := strings.ToLower(filepath.Base(normPath))
+	ext := strings.ToLower(filepath.Ext(normPath))
+
+	// Parse package.json structurally instead of running raw code/URL regexes across metadata.
+	if base == "package.json" {
+		sigs, _ := manifest.ScanPackageJSON(normPath, content)
+		return sigs
+	}
+
+	// Non-package.json JSON files (schemas, lockfiles, configs) are pure data; do not trigger code/URL FPs.
+	if ext == ".json" {
+		return nil
+	}
 	var lineStarts []int
 	var signals []types.Signal
 

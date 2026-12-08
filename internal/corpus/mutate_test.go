@@ -112,6 +112,7 @@ func TestAdversarialMutations_PipelineParity(t *testing.T) {
 				"package.json": `{"name":"mut-8","version":"1.0.0","scripts":{"postinstall":"node -e \"require('child_process').exec('id')\""}}`,
 				"index.js":     "module.exports = {};\n",
 			},
+			baselineEnforced: true,
 		},
 	}
 

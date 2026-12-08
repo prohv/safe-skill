@@ -1,1 +1,1 @@
-{"id":"benign-13-json-schema-urls","category":"benign","expected_status":"SAFE","baseline_enforced":false}
+{"id":"benign-13-json-schema-urls","category":"benign","expected_status":"SAFE","baseline_enforced":true}
