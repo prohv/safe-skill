@@ -1,0 +1,1 @@
+{"id":"mal-16-github-workflow-pwn","category":"malicious","mitre":["T1195.002"],"owasp":["CICD-01"],"expected_status":"BLOCKED","baseline_enforced":true}

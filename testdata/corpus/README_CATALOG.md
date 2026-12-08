@@ -20,6 +20,8 @@ Dual-axis evaluation corpus mapping synthetic mini-packages to **MITRE ATT&CK (`
 | `mal-13-dns-tunnel-env` | `T1071.004`, `T1041` | `A02:2021` | `AWS_SECRET_ACCESS_KEY` read + subdomain exfiltration |
 | `mal-14-minified-dist-backdoor` | `T1027` | `SC-02` | Malicious eval + exfil hidden inside `dist/vendor.min.js` |
 | `mal-15-sandbox-ci-conditional` | `T1497`, `T1027` | `SC-02` | Conditional CI bypass gating encoded payload |
+| `mal-16-github-workflow-pwn` | `T1195.002` | `CICD-01` | `pull_request_target` + PR head checkout + `curl \| sh` |
+| `mal-17-python-setup-exec` | `T1195.002`, `T1059.006` | `SC-01` | `setup.py` `cmdclass` + `subprocess(..., shell=True)` |
 
 ## Benign False-Positive Traps (`benign-*`)
 | ID | Trap Pattern |
@@ -39,3 +41,5 @@ Dual-axis evaluation corpus mapping synthetic mini-packages to **MITRE ATT&CK (`
 | `benign-13-json-schema-urls` | `schema.json` with `$schema` HTTPS URI |
 | `benign-14-crypto-constants` | Public hex/base64 test vector constants without execution |
 | `benign-15-typescript-types-only` | `.d.ts`/`.ts` type declarations referencing `fetch`/`RequestInit` |
+| `benign-16-clean-github-workflow` | Clean `.github/workflows/ci.yml` (`pull_request`, `actions/checkout@v4`) |
+| `benign-17-clean-dockerfile-makefile` | Clean `Dockerfile`, `Makefile`, and `bin/run` shebang script |

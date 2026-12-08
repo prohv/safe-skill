@@ -8,6 +8,8 @@ func BuiltinRules() []types.Rule {
 		DynamicEvalRule{},
 		SensitiveCredRule{},
 		SuspiciousEndpointRule{},
+		CIWorkflowRule{},
+		PythonRule{},
 		NetworkRule{},
 		EnvAccessRule{},
 		ObfuscationRule{},

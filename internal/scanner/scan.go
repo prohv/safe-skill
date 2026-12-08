@@ -45,11 +45,15 @@ func ScanBytes(relPath string, content []byte, ruleList []types.Rule) []types.Si
 	var signals []types.Signal
 
 	for _, rule := range ruleList {
+		target := codeContent
+		if rule.Name() == "Obfuscation" {
+			target = content
+		}
 		var matches []types.Match
-		if obf, ok := rule.(rules.ObfuscationRule); ok {
-			matches = obf.FindMatchesForPath(normPath, content)
+		if pm, ok := rule.(rules.PathMatcher); ok {
+			matches = pm.FindMatchesForPath(normPath, target)
 		} else {
-			matches = rule.FindMatches(codeContent)
+			matches = rule.FindMatches(target)
 		}
 		if len(matches) == 0 {
 			continue

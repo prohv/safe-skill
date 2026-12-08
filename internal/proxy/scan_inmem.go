@@ -75,8 +75,9 @@ func ScanTarballInMemoryWithWeights(body []byte, workers int, ruleWeights map[st
 			continue
 		}
 
-		// Only buffer scannable source files in memory.
-		if !scanner.IsSourceFile(clean) {
+		// Only buffer scannable source files (or extensionless shebang scripts) in memory.
+		isShebangCandidate := filepath.Ext(clean) == "" && !scanner.IsSourceFile(clean)
+		if !scanner.IsSourceFile(clean) && !isShebangCandidate {
 			continue
 		}
 
@@ -105,6 +106,9 @@ func ScanTarballInMemoryWithWeights(body []byte, workers int, ruleWeights map[st
 		}
 		if int64(len(content)) > hdr.Size {
 			return nil, fmt.Errorf("entry %s exceeds declared size %d", clean, hdr.Size)
+		}
+		if isShebangCandidate && !scanner.HasExecutableShebang(content) {
+			continue
 		}
 
 		files = append(files, ExtractedFile{Name: clean, Content: content})

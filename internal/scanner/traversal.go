@@ -10,8 +10,14 @@ var sourceExts = map[string]bool{
 	".js": true, ".mjs": true, ".cjs": true,
 	".ts": true, ".tsx": true,
 	".json": true,
-	".sh": true, ".bash": true,
+	".sh": true, ".bash": true, ".ps1": true,
 	".py": true,
+	".yml": true, ".yaml": true,
+}
+
+var sourceBasenames = map[string]bool{
+	"dockerfile": true,
+	"makefile":   true,
 }
 
 var skipDirs = map[string]bool{
@@ -20,9 +26,31 @@ var skipDirs = map[string]bool{
 	".safeskill":   true,
 }
 
-// IsSourceFile reports whether path has a scannable source or script extension.
+// IsSourceFile reports whether path has a scannable source, script, or CI/build file name.
 func IsSourceFile(path string) bool {
-	return sourceExts[strings.ToLower(filepath.Ext(path))]
+	ext := strings.ToLower(filepath.Ext(path))
+	if sourceExts[ext] {
+		return true
+	}
+	return sourceBasenames[strings.ToLower(filepath.Base(path))]
+}
+
+// HasExecutableShebang reports whether data begins with a script shebang (#!).
+func HasExecutableShebang(head []byte) bool {
+	if len(head) < 4 || head[0] != '#' || head[1] != '!' {
+		return false
+	}
+	line := string(head)
+	if idx := strings.IndexByte(line, '\n'); idx != -1 {
+		line = line[:idx]
+	}
+	lower := strings.ToLower(line)
+	for _, interp := range []string{"sh", "bash", "python", "node", "env", "pwsh"} {
+		if strings.Contains(lower, interp) {
+			return true
+		}
+	}
+	return false
 }
 
 const defaultMaxSize = 1 << 20
@@ -63,7 +91,9 @@ func WalkDetailed(root string, maxSize int64) ([]string, WalkStats, error) {
 			return nil
 		}
 		if !IsSourceFile(path) {
-			return nil
+			if filepath.Ext(path) != "" || !hasShebangFile(path) {
+				return nil
+			}
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -79,4 +109,15 @@ func WalkDetailed(root string, maxSize int64) ([]string, WalkStats, error) {
 		return nil
 	})
 	return files, stats, err
+}
+
+func hasShebangFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 128)
+	n, _ := f.Read(buf)
+	return HasExecutableShebang(buf[:n])
 }
