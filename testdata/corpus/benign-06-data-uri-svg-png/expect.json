@@ -1,1 +1,1 @@
-{"id":"benign-06-data-uri-svg-png","category":"benign","expected_status":"SAFE","baseline_enforced":false}
+{"id":"benign-06-data-uri-svg-png","category":"benign","expected_status":"SAFE","baseline_enforced":true}

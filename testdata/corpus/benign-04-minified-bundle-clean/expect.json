@@ -1,1 +1,1 @@
-{"id":"benign-04-minified-bundle-clean","category":"benign","expected_status":"SAFE","baseline_enforced":false}
+{"id":"benign-04-minified-bundle-clean","category":"benign","expected_status":"SAFE","baseline_enforced":true}

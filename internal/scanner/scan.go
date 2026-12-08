@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"safeskill/internal/manifest"
+	"safeskill/internal/rules"
 	"safeskill/internal/types"
 )
 
@@ -40,11 +41,12 @@ func ScanBytes(relPath string, content []byte, ruleList []types.Rule) []types.Si
 	var signals []types.Signal
 
 	for _, rule := range ruleList {
-		target := codeContent
-		if rule.Name() == "Obfuscation" {
-			target = content
+		var matches []types.Match
+		if obf, ok := rule.(rules.ObfuscationRule); ok {
+			matches = obf.FindMatchesForPath(normPath, content)
+		} else {
+			matches = rule.FindMatches(codeContent)
 		}
-		matches := rule.FindMatches(target)
 		if len(matches) == 0 {
 			continue
 		}
