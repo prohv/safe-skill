@@ -31,9 +31,10 @@ var (
 )
 
 type SkippedCounts struct {
-	Symlinks  int `json:"symlinks,omitempty"`
-	Oversized int `json:"oversized,omitempty"`
-	Errors    int `json:"errors,omitempty"`
+	Symlinks   int `json:"symlinks,omitempty"`
+	Oversized  int `json:"oversized,omitempty"`
+	Errors     int `json:"errors,omitempty"`
+	Suppressed int `json:"suppressed,omitempty"`
 }
 
 type Report struct {

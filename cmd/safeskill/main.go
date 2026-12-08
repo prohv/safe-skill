@@ -56,30 +56,87 @@ func printUsage() {
 }
 
 func runScan(args []string) {
+	fileCfg, err := config.LoadOptional(".safeskill/config.json")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error loading config: %v\n", err)
+		os.Exit(3)
+	}
+	allowCfg, err := config.LoadAllow(".safeskill/allow.json")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error loading allowlist: %v\n", err)
+		os.Exit(3)
+	}
+
+	defaultWorkers := config.DefaultWorkers()
+	if fileCfg != nil && fileCfg.Workers > 0 {
+		defaultWorkers = fileCfg.Workers
+	}
+
 	fs := flag.NewFlagSet("scan", flag.ExitOnError)
-	workers := fs.Int("workers", 4, "number of concurrent workers")
+	workers := fs.Int("workers", defaultWorkers, "number of concurrent workers")
 	output := fs.String("output", "", "write report to file")
+	format := fs.String("format", "json", "output format: json | pretty")
+	explain := fs.Bool("explain", false, "include detailed explanation in output")
+	failOn := fs.String("fail-on", "blocked", "exit non-zero on: none | warning | blocked")
 	fs.Parse(args)
 
 	if fs.NArg() < 1 {
-		fmt.Fprintf(os.Stderr, "usage: safeskill scan <path>\n")
-		os.Exit(1)
+		fmt.Fprintf(os.Stderr, "usage: safeskill scan <path> [flags]\n")
+		os.Exit(3)
 	}
-	path := fs.Arg(0)
 
+	r, warnings, err := executeScan(fs.Arg(0), *workers, fileCfg, allowCfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(3)
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", w)
+	}
+
+	j, err := r.JSON()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(3)
+	}
+
+	switch *format {
+	case "pretty":
+		fmt.Print(cli.FormatPretty(r, *explain))
+	case "json":
+		if cli.IsTerminal() && *explain {
+			fmt.Print(cli.FormatPretty(r, true))
+		}
+		fmt.Println(j)
+	default:
+		fmt.Fprintf(os.Stderr, "error: unsupported format %q (expected json or pretty)\n", *format)
+		os.Exit(3)
+	}
+
+	if *output != "" {
+		if err := os.WriteFile(*output, []byte(j+"\n"), 0600); err != nil {
+			fmt.Fprintf(os.Stderr, "error writing output: %v\n", err)
+			os.Exit(3)
+		}
+	}
+
+	if code := cli.ExitCodeForStatus(r.Status, *failOn); code != 0 {
+		os.Exit(code)
+	}
+}
+
+func executeScan(path string, workers int, fileCfg *config.FileConfig, allowCfg *config.AllowFile) (*report.Report, []string, error) {
 	start := time.Now()
 	files, stats, err := scanner.WalkDetailed(path, 1<<20)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+		return nil, nil, err
 	}
 
 	builtin := rules.BuiltinRules()
-	pool := scanner.NewPool(*workers, builtin)
+	pool := scanner.NewPool(workers, builtin)
 	results := pool.RunWithRoot(path, files)
 	if err := scanner.CollectErrors(results); err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
+		return nil, nil, err
 	}
 	for _, p := range stats.Oversized {
 		rel := p
@@ -88,43 +145,48 @@ func runScan(args []string) {
 		}
 		head, tail, size, err := scanner.ReadHeadTailFile(p)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "error: %v\n", err)
-			os.Exit(1)
+			return nil, nil, err
 		}
 		if sigs := scanner.ScanOversizedBytes(rel, head, tail, size, builtin); len(sigs) > 0 {
 			results = append(results, scanner.Result{Path: filepath.ToSlash(rel), Signals: sigs})
 		}
 	}
+
 	signals, _ := scanner.Aggregate(results)
-	score := engine.Score(signals, nil)
+	var suppressed int
+	var warnings []string
+	if allowCfg != nil {
+		signals, suppressed, warnings = allowCfg.FilterSignals(signals, time.Now().UTC())
+	}
+
+	var ruleWeights map[string]int
+	var thresholdOverride int
+	if fileCfg != nil {
+		ruleWeights = fileCfg.Rules
+		thresholdOverride = fileCfg.Threshold
+	}
+
+	score := engine.Score(signals, ruleWeights)
 	status := engine.Classify(score)
+	if thresholdOverride > 0 {
+		if score >= thresholdOverride {
+			status = engine.StatusBlocked
+		} else if status == engine.StatusBlocked {
+			status = engine.StatusWarning
+		}
+	}
 
 	r := report.New(signals, score, status)
 	r.DurationMs = time.Since(start).Milliseconds()
-	if stats.SymlinksSkipped > 0 || stats.OversizedSkipped > 0 || stats.ErrorCount > 0 {
+	if stats.SymlinksSkipped > 0 || stats.OversizedSkipped > 0 || stats.ErrorCount > 0 || suppressed > 0 {
 		r.Skipped = &report.SkippedCounts{
-			Symlinks:  stats.SymlinksSkipped,
-			Oversized: stats.OversizedSkipped,
-			Errors:    stats.ErrorCount,
+			Symlinks:   stats.SymlinksSkipped,
+			Oversized:  stats.OversizedSkipped,
+			Errors:     stats.ErrorCount,
+			Suppressed: suppressed,
 		}
 	}
-	if cli.IsTerminal() {
-		fmt.Printf("%s (Risk: %d)\n", cli.ColorStatus(status), score)
-	}
-	j, err := r.JSON()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-
-	fmt.Println(j)
-
-	if *output != "" {
-		if err := os.WriteFile(*output, []byte(j+"\n"), 0600); err != nil {
-			fmt.Fprintf(os.Stderr, "error writing output: %v\n", err)
-			os.Exit(1)
-		}
-	}
+	return r, warnings, nil
 }
 
 func runProxy(args []string) {
@@ -167,7 +229,7 @@ func newProxyServer(args []string) (*proxy.Server, error) {
 	defaultPort := 8080
 	defaultUpstream := "https://registry.npmjs.org"
 	defaultThreshold := 0
-	defaultWorkers := 4
+	defaultWorkers := config.DefaultWorkers()
 	defaultCacheTTL := 24 * time.Hour
 
 	var ruleWeights map[string]int
@@ -323,14 +385,24 @@ func runProxyWrap(args []string) {
 func runAPI(args []string) {
 	if len(args) < 1 || args[0] != "start" {
 		fmt.Fprintf(os.Stderr, "usage: safeskill api start [flags]\n")
-		os.Exit(1)
+		os.Exit(3)
+	}
+
+	fileCfg, err := config.LoadOptional(".safeskill/config.json")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error loading config: %v\n", err)
+		os.Exit(3)
+	}
+	defaultWorkers := config.DefaultWorkers()
+	if fileCfg != nil && fileCfg.Workers > 0 {
+		defaultWorkers = fileCfg.Workers
 	}
 
 	fs := flag.NewFlagSet("api start", flag.ExitOnError)
 	host := fs.String("host", "127.0.0.1", "api listen host")
 	port := fs.Int("port", 9090, "api listen port")
 	reportsDir := fs.String("reports-dir", ".safeskill/reports", "reports directory")
-	workers := fs.Int("workers", 4, "number of scan workers")
+	workers := fs.Int("workers", defaultWorkers, "number of scan workers")
 	fs.Parse(args[1:])
 
 	srv := api.New(api.Config{
