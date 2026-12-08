@@ -6,7 +6,7 @@ const fs = require("fs");
 const { spawnSync } = require("child_process");
 
 const binName = process.platform === "win32" ? "safeskill.exe" : "safeskill";
-const platformPkg = `safe-skill-cli-${process.platform}-${process.arch}`;
+const platformPkg = `@prohv/safe-skill-${process.platform}-${process.arch}`;
 
 function resolveBinary() {
   try {

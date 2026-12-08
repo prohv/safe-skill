@@ -13,7 +13,7 @@ npm install safe-skill-cli
 safe-skill scan ./path/to/package
 ```
 
-The npm package uses per-platform `optionalDependencies` (`safe-skill-cli-win32-x64`, `safe-skill-cli-linux-x64`, `safe-skill-cli-darwin-arm64`, `safe-skill-cli-darwin-x64`), so `npm` downloads only your OS/CPU binary (~2.5 MB) with no `postinstall` script required.
+The npm package uses per-platform `optionalDependencies` (`@prohv/safe-skill-win32-x64`, `@prohv/safe-skill-linux-x64`, `@prohv/safe-skill-darwin-arm64`, `@prohv/safe-skill-darwin-x64`), so `npm` downloads only your OS/CPU binary (~3 MB) with no `postinstall` script required.
 
 ### Build from source
 

@@ -12,10 +12,10 @@
     "CHANGELOG.md"
   ],
   "optionalDependencies": {
-    "safe-skill-cli-win32-x64": "1.0.0",
-    "safe-skill-cli-linux-x64": "1.0.0",
-    "safe-skill-cli-darwin-arm64": "1.0.0",
-    "safe-skill-cli-darwin-x64": "1.0.0"
+    "@prohv/safe-skill-win32-x64": "1.0.0",
+    "@prohv/safe-skill-linux-x64": "1.0.0",
+    "@prohv/safe-skill-darwin-arm64": "1.0.0",
+    "@prohv/safe-skill-darwin-x64": "1.0.0"
   },
   "keywords": ["security", "scanner", "proxy", "npm", "malware", "skills"],
   "license": "MIT"
