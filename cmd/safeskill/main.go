@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"safeskill/internal/api"
@@ -369,17 +371,25 @@ func runProxyWrap(args []string) {
 		os.Exit(1)
 	}
 
-	runProxySetup(srv.Port())
+	for _, w := range checkLockfileWarnings(".") {
+		log.Printf("warning: %s", w)
+	}
 
 	srv.ListenAndServeAsync()
-	log.Println("proxy ready — running npm, stand by...")
+	log.Println("proxy ready (scoped env, global npm config untouched) — running npm, stand by...")
 
 	cmd := exec.Command(cmdArgs[0], cmdArgs[1:]...)
+	cmd.Env = buildWrapEnv(os.Environ(), srv.Port())
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	exitCode := 0
 	if err := cmd.Run(); err != nil {
-		exitCode = cmd.ProcessState.ExitCode()
+		if cmd.ProcessState != nil {
+			exitCode = cmd.ProcessState.ExitCode()
+		} else {
+			fmt.Fprintf(os.Stderr, "error running %s: %v\n", cmdArgs[0], err)
+			exitCode = 1
+		}
 	}
 
 	log.Println("npm finished, stopping proxy...")
@@ -387,8 +397,54 @@ func runProxyWrap(args []string) {
 	defer cancel()
 	srv.Shutdown(ctx)
 
-	runProxyTear()
 	os.Exit(exitCode)
+}
+
+func buildWrapEnv(baseEnv []string, port int) []string {
+	filtered := make([]string, 0, len(baseEnv)+4)
+	for _, kv := range baseEnv {
+		lower := strings.ToLower(kv)
+		if strings.HasPrefix(lower, "npm_config_registry=") ||
+			strings.HasPrefix(lower, "npm_config_replace_registry_host=") ||
+			strings.HasPrefix(lower, "npm_config_proxy=") ||
+			strings.HasPrefix(lower, "npm_config_https_proxy=") {
+			continue
+		}
+		filtered = append(filtered, kv)
+	}
+	localReg := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	return append(filtered,
+		"npm_config_registry="+localReg,
+		"npm_config_replace_registry_host=always",
+		"npm_config_proxy=",
+		"npm_config_https_proxy=",
+	)
+}
+
+var lockfileResolvedRe = regexp.MustCompile(`"resolved"\s*:\s*"https?://([^"/]+)`)
+
+func checkLockfileWarnings(dir string) []string {
+	var warnings []string
+	if data, err := os.ReadFile(filepath.Join(dir, "package-lock.json")); err == nil {
+		for _, m := range lockfileResolvedRe.FindAllSubmatch(data, -1) {
+			if len(m) > 1 && string(m[1]) != "registry.npmjs.org" {
+				warnings = append(warnings, "package-lock.json contains external resolved URLs outside registry.npmjs.org; those may bypass registry proxy")
+				break
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pnpm-lock.yaml")); err == nil {
+		warnings = append(warnings, "pnpm-lock.yaml detected; verify registry config or scoped registries are routed through SafeSkill")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "yarn.lock")); err == nil {
+		warnings = append(warnings, "yarn.lock detected; ensure npm_config_registry / yarn registry points to SafeSkill")
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, ".npmrc")); err == nil {
+		if strings.Contains(string(data), ":registry=") {
+			warnings = append(warnings, ".npmrc contains scoped :registry= entries that may bypass the default proxy registry")
+		}
+	}
+	return warnings
 }
 
 func runAPI(args []string) {

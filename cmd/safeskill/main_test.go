@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"safeskill/internal/config"
@@ -79,5 +80,32 @@ func TestExecuteScan_AppliesConfigAndAllowlist(t *testing.T) {
 	}
 	if r3.Status != "SAFE" || r3.Risk != 0 || r3.Skipped == nil || r3.Skipped.Suppressed != 1 {
 		t.Errorf("with allowlist: got %+v, want SAFE with Suppressed=1", r3)
+	}
+}
+
+func TestBuildWrapEnvAndLockfileWarnings(t *testing.T) {
+	env := buildWrapEnv([]string{
+		"PATH=/usr/bin",
+		"npm_config_registry=https://registry.npmjs.org/",
+		"npm_config_proxy=http://old:1234",
+	}, 9191)
+
+	joined := strings.Join(env, "\n")
+	if !strings.Contains(joined, "npm_config_registry=http://127.0.0.1:9191/") {
+		t.Errorf("missing scoped proxy registry in env: %v", env)
+	}
+	if !strings.Contains(joined, "npm_config_replace_registry_host=always") {
+		t.Errorf("missing replace_registry_host=always in env: %v", env)
+	}
+	if strings.Contains(joined, "https://registry.npmjs.org/") {
+		t.Errorf("old registry should be overridden, got: %v", env)
+	}
+
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte(`{"packages":{"a":{"resolved":"https://custom.corp/a.tgz"}}}`), 0600)
+	os.WriteFile(filepath.Join(dir, ".npmrc"), []byte("@corp:registry=https://custom.corp/\n"), 0600)
+	warnings := checkLockfileWarnings(dir)
+	if len(warnings) != 2 {
+		t.Errorf("expected 2 lockfile/.npmrc warnings, got %v", warnings)
 	}
 }

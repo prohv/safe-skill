@@ -98,7 +98,10 @@ func New(cfg Config) (*Server, error) {
 		proxy:       rp,
 		upstreamURL: u,
 		scanSem:     make(chan struct{}, cfg.MaxConcurrentScans),
-		httpClient:  &http.Client{Timeout: 30 * time.Second},
+		httpClient: &http.Client{
+			Timeout:       30 * time.Second,
+			CheckRedirect: safeRedirectPolicy(u),
+		},
 		srv: &http.Server{
 			Addr:              net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 			Handler:           mux,
@@ -112,6 +115,23 @@ func New(cfg Config) (*Server, error) {
 	mux.HandleFunc("/", s.handler)
 	s.cc = cache.New(cfg.CacheDir, cache.Config{TTL: cfg.CacheTTL})
 	return s, nil
+}
+
+func safeRedirectPolicy(upstream *url.URL) func(req *http.Request, via []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		if len(via) > 0 && via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme == "http" {
+			return fmt.Errorf("refusing https->http downgrade redirect to %s", req.URL.Host)
+		}
+		if req.URL.Scheme != "https" || (upstream != nil && req.URL.Host != upstream.Host) {
+			req.Header.Del("Authorization")
+			req.Header.Del("Cookie")
+			req.Header.Del("Proxy-Authorization")
+		}
+		return nil
+	}
 }
 
 func (s *Server) Start() error {

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -537,7 +538,7 @@ func TestProxyConcurrentRequests(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0})
+	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0, CacheDir: t.TempDir(), ReportsDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
@@ -586,7 +587,7 @@ func TestProxy_StripsAuthHeadersOnHTTPUpstream(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0})
+	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0, CacheDir: t.TempDir(), ReportsDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
@@ -614,7 +615,7 @@ func TestProxy_ForwardsAuthOverHTTPS(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0})
+	srv, err := New(Config{Upstream: upstream.URL, Workers: 2, CacheTTL: 0, CacheDir: t.TempDir(), ReportsDir: t.TempDir()})
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
 	}
@@ -699,6 +700,29 @@ func TestProxy_BoundsWorkersTimeoutsAndInFlightBytes(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want 503 when exceeding MaxInFlightBytes", rec.Code)
+	}
+}
+
+func TestProxy_SafeRedirectPolicy(t *testing.T) {
+	u, _ := url.Parse("https://registry.npmjs.org")
+	policy := safeRedirectPolicy(u)
+
+	// Cross-host redirect must strip Authorization and Cookie.
+	prevReq, _ := http.NewRequest("GET", "https://registry.npmjs.org/pkg.tgz", nil)
+	cdnReq, _ := http.NewRequest("GET", "https://cdn.example.com/pkg.tgz", nil)
+	cdnReq.Header.Set("Authorization", "Bearer secret")
+	cdnReq.Header.Set("Cookie", "sid=123")
+	if err := policy(cdnReq, []*http.Request{prevReq}); err != nil {
+		t.Fatalf("cross-host HTTPS redirect should be allowed with stripped headers, got %v", err)
+	}
+	if cdnReq.Header.Get("Authorization") != "" || cdnReq.Header.Get("Cookie") != "" {
+		t.Errorf("expected sensitive headers stripped on cross-host redirect")
+	}
+
+	// HTTPS -> HTTP downgrade redirect must be refused.
+	httpReq, _ := http.NewRequest("GET", "http://cdn.example.com/pkg.tgz", nil)
+	if err := policy(httpReq, []*http.Request{prevReq}); err == nil {
+		t.Fatal("expected error on https->http downgrade redirect")
 	}
 }
 

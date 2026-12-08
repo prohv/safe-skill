@@ -76,8 +76,10 @@ func TestProxyIntegration(t *testing.T) {
 	defer upstream.Close()
 
 	srv, err := New(Config{
-		Upstream: upstream.URL,
-		Workers:  2,
+		Upstream:   upstream.URL,
+		Workers:    2,
+		CacheDir:   t.TempDir(),
+		ReportsDir: t.TempDir(),
 	})
 	if err != nil {
 		t.Fatalf("New() error: %v", err)
