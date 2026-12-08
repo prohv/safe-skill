@@ -30,8 +30,8 @@ func RunScan(dir string, workers int) (*ScanResult, error) {
 	if err := scanner.CollectErrors(results); err != nil {
 		return nil, err
 	}
-	signals, score := scanner.Aggregate(results)
-	score = engine.ApplyBoosts(signals, score)
+	signals, _ := scanner.Aggregate(results)
+	score := engine.Score(signals, nil)
 	status := engine.Classify(score)
 	r := report.New(signals, score, status)
 	r.DurationMs = time.Since(start).Milliseconds()

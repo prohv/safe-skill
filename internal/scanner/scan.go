@@ -29,11 +29,22 @@ func ScanBytes(relPath string, content []byte, ruleList []types.Rule) []types.Si
 	if ext == ".json" {
 		return nil
 	}
+
+	codeContent := content
+	switch ext {
+	case ".js", ".mjs", ".cjs", ".ts", ".tsx":
+		codeContent = stripJSComments(content)
+	}
+
 	var lineStarts []int
 	var signals []types.Signal
 
 	for _, rule := range ruleList {
-		matches := rule.FindMatches(content)
+		target := codeContent
+		if rule.Name() == "Obfuscation" {
+			target = content
+		}
+		matches := rule.FindMatches(target)
 		if len(matches) == 0 {
 			continue
 		}

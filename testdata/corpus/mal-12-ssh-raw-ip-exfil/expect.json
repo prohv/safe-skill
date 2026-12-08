@@ -1,1 +1,1 @@
-{"id":"mal-12-ssh-raw-ip-exfil","category":"malicious","mitre":["T1552.004","T1041"],"owasp":["A02:2021"],"expected_status":"BLOCKED","baseline_enforced":false}
+{"id":"mal-12-ssh-raw-ip-exfil","category":"malicious","mitre":["T1552.004","T1041"],"owasp":["A02:2021"],"expected_status":"BLOCKED","baseline_enforced":true}

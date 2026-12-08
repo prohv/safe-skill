@@ -48,3 +48,43 @@ func TestApplyBoosts(t *testing.T) {
 		})
 	}
 }
+
+func TestScore_SameFileCorrelationAndPolicyOverrides(t *testing.T) {
+	t.Run("single capability stays SAFE", func(t *testing.T) {
+		s := Score([]types.Signal{
+			{RuleID: "SS-NET-001", Rule: "NetworkAccess", Severity: 15, File: "client.js"},
+		}, nil)
+		if Classify(s) != StatusSafe {
+			t.Errorf("single NetworkAccess classified as %s (score=%d), want SAFE", Classify(s), s)
+		}
+	})
+
+	t.Run("cross-file env and net do not falsely trigger same-file exfil boost", func(t *testing.T) {
+		s := Score([]types.Signal{
+			{RuleID: "SS-ENV-001", Rule: "EnvAccess", Severity: 15, File: "config.js"},
+			{RuleID: "SS-NET-001", Rule: "NetworkAccess", Severity: 15, File: "client.js"},
+		}, nil)
+		if s != 30 {
+			t.Errorf("cross-file score = %d, want 30 (no same-file boost)", s)
+		}
+	})
+
+	t.Run("same-file env and net escalates to BLOCKED", func(t *testing.T) {
+		s := Score([]types.Signal{
+			{RuleID: "SS-ENV-001", Rule: "EnvAccess", Severity: 15, File: "evil.js"},
+			{RuleID: "SS-NET-001", Rule: "NetworkAccess", Severity: 15, File: "evil.js"},
+		}, nil)
+		if Classify(s) != StatusBlocked {
+			t.Errorf("same-file Env+Net score = %d (%s), want BLOCKED", s, Classify(s))
+		}
+	})
+
+	t.Run("policy weights can disable or boost rules", func(t *testing.T) {
+		s := Score([]types.Signal{
+			{RuleID: "SS-NET-001", Rule: "NetworkAccess", Severity: 15, File: "a.js"},
+		}, map[string]int{"SS-NET-001": 0})
+		if s != 0 {
+			t.Errorf("disabled rule score = %d, want 0", s)
+		}
+	})
+}

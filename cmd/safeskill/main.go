@@ -79,8 +79,8 @@ func runScan(args []string) {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
-	signals, score := scanner.Aggregate(results)
-	score = engine.ApplyBoosts(signals, score)
+	signals, _ := scanner.Aggregate(results)
+	score := engine.Score(signals, nil)
 	status := engine.Classify(score)
 
 	r := report.New(signals, score, status)
@@ -154,6 +154,7 @@ func newProxyServer(args []string) (*proxy.Server, error) {
 	defaultWorkers := 4
 	defaultCacheTTL := 24 * time.Hour
 
+	var ruleWeights map[string]int
 	if fileCfg != nil {
 		if fileCfg.Proxy.Port > 0 {
 			defaultPort = fileCfg.Proxy.Port
@@ -174,6 +175,7 @@ func newProxyServer(args []string) (*proxy.Server, error) {
 			}
 			defaultCacheTTL = ttl
 		}
+		ruleWeights = fileCfg.Rules
 	}
 
 	fs := flag.NewFlagSet("proxy", flag.ExitOnError)
@@ -193,6 +195,7 @@ func newProxyServer(args []string) (*proxy.Server, error) {
 		Threshold:        *threshold,
 		CacheTTL:         defaultCacheTTL,
 		AllowUnknownType: *allowUnknownType,
+		RuleWeights:      ruleWeights,
 	})
 }
 

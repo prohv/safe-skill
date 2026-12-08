@@ -19,9 +19,10 @@ func TestNetworkRule(t *testing.T) {
 		{"fetch call", `fetch('https://api.example.com')`, true},
 		{"axios usage", `const axios = require('axios')`, true},
 		{"XMLHttpRequest", `new XMLHttpRequest()`, true},
-		{"http URL", `const url = "http://evil.com/payload"`, true},
+		{"dns lookup", `dns.resolve('evil.example', cb)`, true},
 		{"require http", `require('https')`, true},
 		{"require net", `require('net')`, true},
+		{"passive URL string", `const docs = "https://example.com/docs"`, false},
 		{"clean imports", `import { something } from './local'`, false},
 		{"empty string", ``, false},
 	}

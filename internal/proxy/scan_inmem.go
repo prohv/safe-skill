@@ -33,6 +33,10 @@ func clampWorkers(workers int) int {
 }
 
 func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
+	return ScanTarballInMemoryWithWeights(body, workers, nil)
+}
+
+func ScanTarballInMemoryWithWeights(body []byte, workers int, ruleWeights map[string]int) (*ScanResult, error) {
 	start := time.Now()
 	workers = clampWorkers(workers)
 	gz, err := gzip.NewReader(bytes.NewReader(body))
@@ -96,8 +100,8 @@ func ScanTarballInMemory(body []byte, workers int) (*ScanResult, error) {
 
 	results := scanFilesInParallel(files, workers, rules.BuiltinRules())
 
-	signals, score := scanner.Aggregate(results)
-	score = engine.ApplyBoosts(signals, score)
+	signals, _ := scanner.Aggregate(results)
+	score := engine.Score(signals, ruleWeights)
 	status := engine.Classify(score)
 	r := report.New(signals, score, status)
 	r.DurationMs = time.Since(start).Milliseconds()

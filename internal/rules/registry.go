@@ -6,6 +6,8 @@ func BuiltinRules() []types.Rule {
 	return []types.Rule{
 		ShellExecRule{},
 		DynamicEvalRule{},
+		SensitiveCredRule{},
+		SuspiciousEndpointRule{},
 		NetworkRule{},
 		EnvAccessRule{},
 		ObfuscationRule{},

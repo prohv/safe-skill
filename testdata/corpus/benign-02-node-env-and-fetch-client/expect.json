@@ -1,1 +1,1 @@
-{"id":"benign-02-node-env-and-fetch-client","category":"benign","expected_status":"SAFE","baseline_enforced":false}
+{"id":"benign-02-node-env-and-fetch-client","category":"benign","expected_status":"SAFE","baseline_enforced":true}

@@ -39,6 +39,7 @@ type Config struct {
 	MaxInFlightBytes   int64
 	CacheDir           string
 	ReportsDir         string
+	RuleWeights        map[string]int
 }
 
 type Server struct {
@@ -247,7 +248,7 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "request cancelled", http.StatusRequestTimeout)
 			return
 		}
-		result, err = ScanTarballInMemory(body, s.cfg.Workers)
+		result, err = ScanTarballInMemoryWithWeights(body, s.cfg.Workers, s.cfg.RuleWeights)
 		<-s.scanSem
 		if err != nil {
 			http.Error(w, "scan error: "+err.Error(), http.StatusInternalServerError)

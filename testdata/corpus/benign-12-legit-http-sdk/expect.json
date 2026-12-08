@@ -1,1 +1,1 @@
-{"id":"benign-12-legit-http-sdk","category":"benign","expected_status":"SAFE","baseline_enforced":false}
+{"id":"benign-12-legit-http-sdk","category":"benign","expected_status":"SAFE","baseline_enforced":true}

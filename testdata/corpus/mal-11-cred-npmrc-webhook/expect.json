@@ -1,1 +1,1 @@
-{"id":"mal-11-cred-npmrc-webhook","category":"malicious","mitre":["T1552.001","T1041"],"owasp":["A02:2021"],"expected_status":"BLOCKED","baseline_enforced":false}
+{"id":"mal-11-cred-npmrc-webhook","category":"malicious","mitre":["T1552.001","T1041"],"owasp":["A02:2021"],"expected_status":"BLOCKED","baseline_enforced":true}
