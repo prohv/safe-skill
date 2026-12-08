@@ -1,1 +1,1 @@
-{"id":"mal-08-fromcharcode-exec","category":"malicious","mitre":["T1027","T1059"],"owasp":["A03:2021"],"expected_status":"BLOCKED","baseline_enforced":false}
+{"id":"mal-08-fromcharcode-exec","category":"malicious","mitre":["T1027","T1059"],"owasp":["A03:2021"],"expected_status":"BLOCKED","baseline_enforced":true}

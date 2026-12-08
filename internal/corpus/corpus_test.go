@@ -82,4 +82,10 @@ func TestCorpus_DualAxisEvaluation(t *testing.T) {
 	fpRate := float64(benignFP) / float64(benignTotal) * 100
 	t.Logf("Corpus Metrics: Malicious Recall = %d/%d (%.1f%%), Benign FP Rate = %d/%d (%.1f%%)",
 		malDetected, malTotal, recall, benignFP, benignTotal, fpRate)
+	if recall < 95.0 {
+		t.Errorf("malicious recall %.1f%% below 95.0%% CI gate", recall)
+	}
+	if fpRate > 2.0 {
+		t.Errorf("benign FP rate %.1f%% exceeds 2.0%% CI gate", fpRate)
+	}
 }

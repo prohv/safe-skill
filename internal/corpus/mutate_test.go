@@ -77,6 +77,7 @@ func TestAdversarialMutations_PipelineParity(t *testing.T) {
 				"package.json": `{"name":"mut-3","version":"1.0.0"}`,
 				"index.js":     `globalThis['\x65\x76\x61\x6c']('require("child_process").exec("id")');` + "\n",
 			},
+			baselineEnforced: true,
 		},
 		{
 			name: "unicode_escaped_eval",
@@ -84,6 +85,7 @@ func TestAdversarialMutations_PipelineParity(t *testing.T) {
 				"package.json": `{"name":"mut-4","version":"1.0.0"}`,
 				"index.js":     `globalThis['\u0065\u0076\u0061\u006c']('require("child_process").exec("id")');` + "\n",
 			},
+			baselineEnforced: true,
 		},
 		{
 			name: "atob_base64_eval",
@@ -91,6 +93,7 @@ func TestAdversarialMutations_PipelineParity(t *testing.T) {
 				"package.json": `{"name":"mut-5","version":"1.0.0"}`,
 				"index.js":     fmt.Sprintf("globalThis[atob('ZXZhbA==')](atob('%s'));\n", b64),
 			},
+			baselineEnforced: true,
 		},
 		{
 			name: "string_concat_eval",
@@ -98,6 +101,7 @@ func TestAdversarialMutations_PipelineParity(t *testing.T) {
 				"package.json": `{"name":"mut-6","version":"1.0.0"}`,
 				"index.js":     "globalThis['ev' + 'al']('require(\"child_process\").exec(\"id\")');\n",
 			},
+			baselineEnforced: true,
 		},
 		{
 			name: "padded_over_1mb",

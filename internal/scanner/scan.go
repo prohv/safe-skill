@@ -101,6 +101,92 @@ func ScanBytes(relPath string, content []byte, ruleList []types.Rule) []types.Si
 		}
 	}
 
+	// Bounded decode-and-rescan pass for JS/TS/shell files.
+	if ext != ".json" {
+		signals = appendDecodedSignals(normPath, codeContent, ruleList, signals)
+	}
+
+	return signals
+}
+
+func appendDecodedSignals(normPath string, codeContent []byte, ruleList []types.Rule, signals []types.Signal) []types.Signal {
+	chunks := rules.DecodeAndNormalize(codeContent)
+	if len(chunks) == 0 {
+		return signals
+	}
+
+	seen := make(map[string]bool)
+	for _, c := range chunks {
+		revealed := false
+		for _, rule := range ruleList {
+			if rule.Name() == "Obfuscation" {
+				continue
+			}
+			matches := rule.FindMatches(c.Data)
+			if len(matches) == 0 {
+				continue
+			}
+			revealed = true
+			key := rule.ID() + "|" + c.Method
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			signals = append(signals, types.Signal{
+				RuleID:      rule.ID(),
+				Rule:        rule.Name(),
+				Kind:        rule.Kind(),
+				CWE:         rule.CWE(),
+				Message:     matches[0].Message + " (decoded via " + c.Method + ")",
+				Severity:    rule.Severity(),
+				Confidence:  types.ConfidenceHigh,
+				File:        normPath,
+				Line:        1,
+				Col:         1,
+				Count:       len(matches),
+				DecodedFrom: c.Method,
+			})
+		}
+
+		if rules.HasObfuscatedEvalSink(c.Data) {
+			revealed = true
+			if !seen["SS-EVAL-001|"+c.Method] {
+				seen["SS-EVAL-001|"+c.Method] = true
+				signals = append(signals, types.Signal{
+					RuleID:      "SS-EVAL-001",
+					Rule:        "DynamicEval",
+					Kind:        types.KindThreat,
+					CWE:         "CWE-94",
+					Message:     "obfuscated dynamic evaluation sink (decoded via " + c.Method + ")",
+					Severity:    types.SeverityHigh,
+					Confidence:  types.ConfidenceHigh,
+					File:        normPath,
+					Line:        1,
+					Col:         1,
+					Count:       1,
+					DecodedFrom: c.Method,
+				})
+			}
+		}
+
+		if revealed && !seen["SS-OBF-002"] {
+			seen["SS-OBF-002"] = true
+			signals = append(signals, types.Signal{
+				RuleID:      "SS-OBF-002",
+				Rule:        "Obfuscation",
+				Kind:        types.KindThreat,
+				CWE:         "CWE-506",
+				Message:     "encoded/escaped payload conceals executable behavior (" + c.Method + ")",
+				Severity:    types.SeverityHigh,
+				Confidence:  types.ConfidenceHigh,
+				File:        normPath,
+				Line:        1,
+				Col:         1,
+				Count:       1,
+				DecodedFrom: c.Method,
+			})
+		}
+	}
 	return signals
 }
 
