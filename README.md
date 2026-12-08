@@ -273,8 +273,11 @@ safeskill scan ./path/to/package --workers 8 --output report.json
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--workers` | 4 | Number of concurrent scan workers |
-| `--output` | "" | Write JSON report to file path |
+| `--workers` | auto (`min(CPU,16)`) | Number of concurrent scan workers |
+| `--output` | "" | Write report to file path (`0600`) |
+| `--format` | `json` | Output format: `json` \| `pretty` \| `sarif` |
+| `--explain` | false | Print detailed signal/location/suppression breakdown |
+| `--fail-on` | `blocked` | Exit non-zero threshold: `none` \| `warning` \| `blocked` |
 
 ### `proxy start`
 
@@ -286,10 +289,12 @@ safeskill proxy start --port 8080 --upstream https://registry.npmjs.org
 
 | Flag | Default | Description |
 |------|---------|-------------|
+| `--host` | `127.0.0.1` | Proxy listen host |
 | `--port` | 8080 | Proxy listen port |
 | `--upstream` | https://registry.npmjs.org | Upstream npm registry URL |
 | `--threshold` | 0 | Override block threshold (0 = engine default 70) |
-| `--workers` | 4 | Number of scan workers |
+| `--workers` | auto (`min(CPU,16)`) | Number of scan workers |
+| `--allow-unknown-type` | false | Allow `.tgz` URLs with unrecognized Content-Type without scanning |
 
 ### `proxy run`
 
@@ -303,7 +308,7 @@ Accepts the same flags as `proxy start`.
 
 ### `proxy wrap -- <npm command>`
 
-Setup npm config → start proxy → run npm command → teardown. One-shot interception.
+Inject scoped `npm_config_*` env vars → start proxy → run npm command → stop proxy (leaves global `~/.npmrc` untouched).
 
 ```bash
 safeskill proxy wrap -- npm install express
@@ -315,7 +320,7 @@ Accepts the same flags as `proxy start` before the `--` separator.
 ### `proxy setup` / `proxy tear`
 
 ```bash
-safeskill proxy setup    # npm config set registry=http proxy=localhost:8080 https-proxy=off
+safeskill proxy setup    # npm config set registry=http://127.0.0.1:8080/ (upstream remains HTTPS)
 safeskill proxy tear     # npm config delete registry proxy https-proxy
 ```
 
@@ -323,7 +328,7 @@ Manual configuration management. Use when you want to control the proxy lifecycl
 
 ### `api start`
 
-Start the REST API server for agent/CI integration.
+Start the authenticated loopback REST API server for agent/CI integration (prints per-session bearer token at startup).
 
 ```bash
 safeskill api start --port 9090 --reports-dir .safeskill/reports
@@ -331,9 +336,10 @@ safeskill api start --port 9090 --reports-dir .safeskill/reports
 
 | Flag | Default | Description |
 |------|---------|-------------|
+| `--host` | `127.0.0.1` | API listen host |
 | `--port` | 9090 | API listen port |
 | `--reports-dir` | .safeskill/reports | Report persistence directory |
-| `--workers` | 4 | Number of scan workers |
+| `--workers` | auto (`min(CPU,16)`) | Number of scan workers |
 
 ### `report <id>`
 
@@ -437,8 +443,8 @@ bin/                          # Platform binaries (shipped via npm package)
 ├── safeskill-win.exe
 └── .gitkeep
 
-install.js                    # npm postinstall — copies platform binary to bin/safeskill
-package.json                  # npm package safe-skill-cli (v0.0.4)
+install.js                    # npm postinstall — verifies SHA256SUMS (if present) and copies platform binary
+package.json                  # npm package safe-skill-cli (v1.0.0)
 go.mod                        # Go module: safeskill (Go 1.25.2, zero external dependencies)
 ```
 

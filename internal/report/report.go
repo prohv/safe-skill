@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	SchemaVersion  = "1.1"
-	ToolVersion    = "0.1.0"
-	RulesetVersion = "1.0"
+	SchemaVersion  = "1.2"
+	ToolVersion    = "1.0.0"
+	RulesetVersion = "2.0"
 	maxMsgRunes    = 120
 )
 

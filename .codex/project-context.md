@@ -8,7 +8,8 @@
 - Phase 2: **Complete** — 10 atomic commits, all tests passing
 - Phase 3: **Complete** — 8 atomic commits, all tests passing
 - Phase 4: **Complete** — 9 atomic commits, all tests passing
-- Next: v1.0 Release — Evaluate feedback, decide Phase 5
+- Hardening & Detection v1.0.0: **Complete** — Phase 0 tool hardening + Milestones A–F (manifest parser, capability/threat correlation, Shannon entropy, decode-rescan, >1 MB head/tail, SARIF 2.1.0, allowlist, scoped `proxy wrap`, fuzzers, MITRE/OWASP corpus)
+- Next: PR `dev` → `main` for v1.0.0 release
 
 ## Product Brief
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0] — 2026-12-08
+
+### Security
+- **Report path traversal fix:** Enforced strict lowercase UUID v4 + containment checks in `report.Save` and `report.Load`; `GET /report/{id}` returns `400` on invalid IDs.
+- **No HTTP registry downgrade:** Removed `http://registry.npmjs.org/` downgrade in `proxy setup`; upstream remains HTTPS and sensitive headers (`Authorization`, `Cookie`, `Proxy-Authorization`) are stripped on non-HTTPS upstreams and cross-host redirects (`https -> http` redirects refused).
+- **Loopback API + Bearer Auth:** API & proxy default to `127.0.0.1`; API enforces per-session `crypto/rand` bearer auth, `Host` validation, strict `Origin` allowlisting, `1 MB` body limits, and HTTP server timeouts.
+- **Fail-closed posture:** Aborts on malformed `.safeskill/config.json` or invalid `cache.ttl`; blocks `.tgz` URLs with unrecognized `Content-Type` by default (`--allow-unknown-type` opt-in); propagates `WalkDir`/read errors and counts skipped entries.
+- **Resource & integrity hardening:** Bounded proxy concurrency (`MaxConcurrentScans`), in-flight byte budget (`MaxInFlightBytes`), `0700`/`0600` report/cache permissions, token redaction in report signals/snippets, and HMAC-SHA256 cache verification.
+- **npm packaging integrity:** Added `SHA256SUMS` verification in `install.js` and cross-platform `bin/safeskill.js` shim.
+
+### Added
+- **Manifest & lifecycle intelligence (`internal/manifest/`):** Structural `package.json` parsing (ignores metadata URLs; scans `preinstall`–`prepublishOnly` hooks including `node -e`, `curl|python`, `iwr|iex`, and local script targets).
+- **Capability vs. threat correlation:** Added `SensitiveCredAccess` (`SS-CRED-001`), `SuspiciousEndpoint` (`SS-NET-002`), `CIWorkflowAbuse` (`SS-CI-001`), `PythonExecRisk` (`SS-PY-001`), JS comment stripping, benign `process.env` allowlist (`NODE_ENV`, `CI`, etc.), and same-file correlation scoring with `FileConfig.Rules` overrides.
+- **Obfuscation, decoding & large-file defense:** Charset-gated Shannon entropy (`ObfuscationRule`), minified bundle path awareness, bounded decode-and-rescan (`\xNN`, `\uNNNN`, `fromCharCode`, `atob`/`Buffer.from`, string concat), 8 KB binary sniff, and `>1 MB` `OversizedFile` head+tail scanning.
+- **Forensics, CI & formats:** Per-file `line`/`col`/`snippet`/`count` in `Signal` and `Report`, `.safeskill/allow.json` expiring suppressions, `--format {json,pretty,sarif}` (SARIF 2.1.0), `--explain`, `--fail-on` exit codes (`0/1/2/3`), and unified `.safeskill/config.json` loading.
+- **Proxy wrap improvements:** Scoped env-var injection (`npm_config_registry`, `npm_config_replace_registry_host=always`) without mutating `~/.npmrc`, plus lockfile/`.npmrc` warnings.
+- **Testing & CI:** 34-fixture MITRE ATT&CK / OWASP dual-axis corpus (`100%` recall, `0%` benign FP), multi-pipeline adversarial mutation harness, native Go fuzz targets, and `.github/workflows/ci.yml`.
+
 ## [0.0.4-alpha] — 2026-05-27
 
 ### Fixed
