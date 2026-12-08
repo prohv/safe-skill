@@ -302,4 +302,3 @@ func (s *Server) handleTarball(w http.ResponseWriter, r *http.Request) {
 	LogIntercept(pkgName, result.Status, result.Score, len(result.Signals))
 	writeAllowResponse(w, resp.StatusCode, resp.Header, bytes.NewReader(body))
 }
-

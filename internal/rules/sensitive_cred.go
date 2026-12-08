@@ -16,12 +16,12 @@ var sensitiveCredSpecs = []patternSpec{
 	{literal: []byte(".git-credentials"), re: regexp.MustCompile(`(?i)\.git-credentials`), msg: "accesses git credentials file"},
 }
 
-func (r SensitiveCredRule) ID() string           { return "SS-CRED-001" }
-func (r SensitiveCredRule) Name() string         { return "SensitiveCredAccess" }
-func (r SensitiveCredRule) CWE() string          { return "CWE-522" }
+func (r SensitiveCredRule) ID() string             { return "SS-CRED-001" }
+func (r SensitiveCredRule) Name() string           { return "SensitiveCredAccess" }
+func (r SensitiveCredRule) CWE() string            { return "CWE-522" }
 func (r SensitiveCredRule) Kind() types.SignalKind { return types.KindThreat }
-func (r SensitiveCredRule) Confidence() float64  { return types.ConfidenceHigh }
-func (r SensitiveCredRule) Severity() int        { return types.SeverityHigh }
+func (r SensitiveCredRule) Confidence() float64    { return types.ConfidenceHigh }
+func (r SensitiveCredRule) Severity() int          { return types.SeverityHigh }
 
 func (r SensitiveCredRule) Check(content []byte) (bool, string) {
 	return matchAnyPattern(content, sensitiveCredSpecs)

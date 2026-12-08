@@ -21,12 +21,12 @@ var (
 	ciPipeExecRe = regexp.MustCompile(`(?:curl|wget)\s.*\|.*\s?(?:ba)?sh`)
 )
 
-func (r CIWorkflowRule) ID() string           { return "SS-CI-001" }
-func (r CIWorkflowRule) Name() string         { return "CIWorkflowAbuse" }
-func (r CIWorkflowRule) CWE() string          { return "CWE-94" }
+func (r CIWorkflowRule) ID() string             { return "SS-CI-001" }
+func (r CIWorkflowRule) Name() string           { return "CIWorkflowAbuse" }
+func (r CIWorkflowRule) CWE() string            { return "CWE-94" }
 func (r CIWorkflowRule) Kind() types.SignalKind { return types.KindThreat }
-func (r CIWorkflowRule) Confidence() float64  { return types.ConfidenceHigh }
-func (r CIWorkflowRule) Severity() int        { return types.SeverityCritical }
+func (r CIWorkflowRule) Confidence() float64    { return types.ConfidenceHigh }
+func (r CIWorkflowRule) Severity() int          { return types.SeverityCritical }
 
 func (r CIWorkflowRule) Check(content []byte) (bool, string) {
 	ms := r.FindMatches(content)
@@ -77,12 +77,12 @@ var pythonSpecs = []patternSpec{
 	{literal: []byte("cmdclass"), re: regexp.MustCompile(`cmdclass\s*=`), msg: "overrides setup.py install cmdclass"},
 }
 
-func (r PythonRule) ID() string           { return "SS-PY-001" }
-func (r PythonRule) Name() string         { return "PythonExecRisk" }
-func (r PythonRule) CWE() string          { return "CWE-94" }
+func (r PythonRule) ID() string             { return "SS-PY-001" }
+func (r PythonRule) Name() string           { return "PythonExecRisk" }
+func (r PythonRule) CWE() string            { return "CWE-94" }
 func (r PythonRule) Kind() types.SignalKind { return types.KindThreat }
-func (r PythonRule) Confidence() float64  { return types.ConfidenceHigh }
-func (r PythonRule) Severity() int        { return types.SeverityHigh }
+func (r PythonRule) Confidence() float64    { return types.ConfidenceHigh }
+func (r PythonRule) Severity() int          { return types.SeverityHigh }
 
 func (r PythonRule) Check(content []byte) (bool, string) {
 	return matchAnyPattern(content, pythonSpecs)

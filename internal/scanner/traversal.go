@@ -10,8 +10,8 @@ var sourceExts = map[string]bool{
 	".js": true, ".mjs": true, ".cjs": true,
 	".ts": true, ".tsx": true,
 	".json": true,
-	".sh": true, ".bash": true, ".ps1": true,
-	".py": true,
+	".sh":   true, ".bash": true, ".ps1": true,
+	".py":  true,
 	".yml": true, ".yaml": true,
 }
 

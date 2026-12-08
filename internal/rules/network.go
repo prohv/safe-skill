@@ -17,12 +17,12 @@ var networkSpecs = []patternSpec{
 	{literal: []byte("dns"), re: regexp.MustCompile(`\bdns\.(?:resolve|lookup)\s*\(`), msg: "performs DNS network lookups"},
 }
 
-func (r NetworkRule) ID() string           { return "SS-NET-001" }
-func (r NetworkRule) Name() string         { return "NetworkAccess" }
-func (r NetworkRule) CWE() string          { return "CWE-200" }
+func (r NetworkRule) ID() string             { return "SS-NET-001" }
+func (r NetworkRule) Name() string           { return "NetworkAccess" }
+func (r NetworkRule) CWE() string            { return "CWE-200" }
 func (r NetworkRule) Kind() types.SignalKind { return types.KindCapability }
-func (r NetworkRule) Confidence() float64  { return types.ConfidenceMedium }
-func (r NetworkRule) Severity() int        { return 15 }
+func (r NetworkRule) Confidence() float64    { return types.ConfidenceMedium }
+func (r NetworkRule) Severity() int          { return 15 }
 
 func (r NetworkRule) Check(content []byte) (bool, string) {
 	return matchAnyPattern(content, networkSpecs)

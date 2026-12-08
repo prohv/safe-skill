@@ -18,12 +18,12 @@ var (
 	dataAssetRe   = regexp.MustCompile(`(?i)data:(?:image|font|audio|video)/[A-Za-z0-9.+_-]+;base64,$`)
 )
 
-func (r ObfuscationRule) ID() string           { return "SS-OBF-001" }
-func (r ObfuscationRule) Name() string         { return "Obfuscation" }
-func (r ObfuscationRule) CWE() string          { return "CWE-506" }
+func (r ObfuscationRule) ID() string             { return "SS-OBF-001" }
+func (r ObfuscationRule) Name() string           { return "Obfuscation" }
+func (r ObfuscationRule) CWE() string            { return "CWE-506" }
 func (r ObfuscationRule) Kind() types.SignalKind { return types.KindThreat }
-func (r ObfuscationRule) Confidence() float64  { return types.ConfidenceMedium }
-func (r ObfuscationRule) Severity() int        { return types.SeverityMedium }
+func (r ObfuscationRule) Confidence() float64    { return types.ConfidenceMedium }
+func (r ObfuscationRule) Severity() int          { return types.SeverityMedium }
 
 func (r ObfuscationRule) Check(content []byte) (bool, string) {
 	ms := r.FindMatches(content)

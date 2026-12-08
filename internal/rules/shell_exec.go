@@ -16,12 +16,12 @@ var shellExecSpecs = []patternSpec{
 	{literal: []byte("bash"), re: regexp.MustCompile(`(?:ba)?sh\s+-c\s+["'][^"']*(?:curl|wget)\b`), msg: "executes remote download via shell -c"},
 }
 
-func (r ShellExecRule) ID() string           { return "SS-EXEC-001" }
-func (r ShellExecRule) Name() string         { return "ShellExec" }
-func (r ShellExecRule) CWE() string          { return "CWE-78" }
+func (r ShellExecRule) ID() string             { return "SS-EXEC-001" }
+func (r ShellExecRule) Name() string           { return "ShellExec" }
+func (r ShellExecRule) CWE() string            { return "CWE-78" }
 func (r ShellExecRule) Kind() types.SignalKind { return types.KindThreat }
-func (r ShellExecRule) Confidence() float64  { return types.ConfidenceHigh }
-func (r ShellExecRule) Severity() int        { return types.SeverityCritical }
+func (r ShellExecRule) Confidence() float64    { return types.ConfidenceHigh }
+func (r ShellExecRule) Severity() int          { return types.SeverityCritical }
 
 func (r ShellExecRule) Check(content []byte) (bool, string) {
 	return matchAnyPattern(content, shellExecSpecs)

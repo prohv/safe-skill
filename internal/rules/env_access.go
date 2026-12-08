@@ -23,12 +23,12 @@ var (
 	}
 )
 
-func (r EnvAccessRule) ID() string           { return "SS-ENV-001" }
-func (r EnvAccessRule) Name() string         { return "EnvAccess" }
-func (r EnvAccessRule) CWE() string          { return "CWE-200" }
+func (r EnvAccessRule) ID() string             { return "SS-ENV-001" }
+func (r EnvAccessRule) Name() string           { return "EnvAccess" }
+func (r EnvAccessRule) CWE() string            { return "CWE-200" }
 func (r EnvAccessRule) Kind() types.SignalKind { return types.KindCapability }
-func (r EnvAccessRule) Confidence() float64  { return types.ConfidenceMedium }
-func (r EnvAccessRule) Severity() int        { return 15 }
+func (r EnvAccessRule) Confidence() float64    { return types.ConfidenceMedium }
+func (r EnvAccessRule) Severity() int          { return 15 }
 
 func (r EnvAccessRule) Check(content []byte) (bool, string) {
 	ms := r.FindMatches(content)

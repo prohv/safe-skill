@@ -19,12 +19,12 @@ var suspiciousEndpointSpecs = []patternSpec{
 	{literal: []byte("http"), re: regexp.MustCompile(`https?://(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?/`), msg: "connects to raw IPv4 HTTP endpoint"},
 }
 
-func (r SuspiciousEndpointRule) ID() string           { return "SS-NET-002" }
-func (r SuspiciousEndpointRule) Name() string         { return "SuspiciousEndpoint" }
-func (r SuspiciousEndpointRule) CWE() string          { return "CWE-200" }
+func (r SuspiciousEndpointRule) ID() string             { return "SS-NET-002" }
+func (r SuspiciousEndpointRule) Name() string           { return "SuspiciousEndpoint" }
+func (r SuspiciousEndpointRule) CWE() string            { return "CWE-200" }
 func (r SuspiciousEndpointRule) Kind() types.SignalKind { return types.KindThreat }
-func (r SuspiciousEndpointRule) Confidence() float64  { return types.ConfidenceHigh }
-func (r SuspiciousEndpointRule) Severity() int        { return types.SeverityHigh }
+func (r SuspiciousEndpointRule) Confidence() float64    { return types.ConfidenceHigh }
+func (r SuspiciousEndpointRule) Severity() int          { return types.SeverityHigh }
 
 func (r SuspiciousEndpointRule) Check(content []byte) (bool, string) {
 	return len(r.FindMatches(content)) > 0, firstMatchMsg(r.FindMatches(content))

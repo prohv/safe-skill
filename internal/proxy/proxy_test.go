@@ -490,9 +490,9 @@ func TestExtractTarball_TarBomb(t *testing.T) {
 	entries := make([]tarEntry, 1000)
 	for i := range entries {
 		entries[i] = tarEntry{
-			name: fmt.Sprintf("f%d", i),
-			body: "x",
-			mode: 0644,
+			name:     fmt.Sprintf("f%d", i),
+			body:     "x",
+			mode:     0644,
 			typeflag: tar.TypeReg,
 		}
 	}
@@ -512,9 +512,9 @@ func TestExtractTarball_TotalSizeLimit(t *testing.T) {
 	entries := make([]tarEntry, 60)
 	for i := range entries {
 		entries[i] = tarEntry{
-			name: fmt.Sprintf("file%d.txt", i),
-			body: body,
-			mode: 0644,
+			name:     fmt.Sprintf("file%d.txt", i),
+			body:     body,
+			mode:     0644,
 			typeflag: tar.TypeReg,
 		}
 	}
@@ -730,9 +730,9 @@ func BenchmarkExtractTarball(b *testing.B) {
 	entries := make([]tarEntry, 100)
 	for i := range entries {
 		entries[i] = tarEntry{
-			name: fmt.Sprintf("file%d.js", i),
-			body: "console.log(1)",
-			mode: 0644,
+			name:     fmt.Sprintf("file%d.js", i),
+			body:     "console.log(1)",
+			mode:     0644,
 			typeflag: tar.TypeReg,
 		}
 	}

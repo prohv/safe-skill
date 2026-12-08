@@ -14,12 +14,12 @@ var childProcessSpecs = []patternSpec{
 	{literal: []byte("child_process"), re: regexp.MustCompile(`child_process`), msg: "uses child process execution"},
 }
 
-func (r ChildProcessRule) ID() string           { return "SS-PROC-001" }
-func (r ChildProcessRule) Name() string         { return "ChildProcess" }
-func (r ChildProcessRule) CWE() string          { return "CWE-78" }
+func (r ChildProcessRule) ID() string             { return "SS-PROC-001" }
+func (r ChildProcessRule) Name() string           { return "ChildProcess" }
+func (r ChildProcessRule) CWE() string            { return "CWE-78" }
 func (r ChildProcessRule) Kind() types.SignalKind { return types.KindCapability }
-func (r ChildProcessRule) Confidence() float64  { return types.ConfidenceLow }
-func (r ChildProcessRule) Severity() int        { return types.SeverityLow * 2 }
+func (r ChildProcessRule) Confidence() float64    { return types.ConfidenceLow }
+func (r ChildProcessRule) Severity() int          { return types.SeverityLow * 2 }
 
 func (r ChildProcessRule) Check(content []byte) (bool, string) {
 	return matchAnyPattern(content, childProcessSpecs)
