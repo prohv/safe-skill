@@ -13,7 +13,7 @@ npm install safe-skill-cli
 safe-skill scan ./path/to/package
 ```
 
-The npm package ships platform binaries for Windows, macOS, and Linux. On `postinstall`, `install.js` verifies `bin/SHA256SUMS` (when present) and copies the platform binary (`bin/safeskill` or `bin/safeskill.exe`), invoked cross-platform via `bin/safeskill.js`.
+The npm package uses per-platform `optionalDependencies` (`safe-skill-cli-win32-x64`, `safe-skill-cli-linux-x64`, `safe-skill-cli-darwin-arm64`, `safe-skill-cli-darwin-x64`), so `npm` downloads only your OS/CPU binary (~2.5 MB) with no `postinstall` script required.
 
 ### Build from source
 
@@ -464,14 +464,13 @@ testdata/
 └── corpus/                  # 34-fixture MITRE ATT&CK / OWASP malicious + benign FP corpus
 
 bin/
-├── safeskill.js             # Cross-platform Node bin shim (resolves safeskill.exe / safeskill)
-├── safeskill-darwin
-├── safeskill-linux
-├── safeskill-win.exe
+├── safeskill.js             # Cross-platform launcher resolving optionalDependency binary
 └── .gitkeep
 
-install.js                   # npm postinstall — verifies SHA256SUMS (if present) and copies platform binary
-package.json                 # npm package safe-skill-cli (v1.0.0)
+scripts/
+└── build-npm.js             # Cross-compiles per-platform npm packages into dist/npm/
+
+package.json                 # npm package safe-skill-cli (v1.0.0) with optionalDependencies
 go.mod                       # Go module: safeskill (Go 1.25.2, zero external dependencies)
 ```
 

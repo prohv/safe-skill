@@ -1,20 +1,22 @@
 {
   "name": "safe-skill-cli",
   "version": "1.0.0",
-  "description": "Local security gateway for package installs — intercept, scan, and block malicious packages",
+  "description": "Local security gateway for package installations — intercept, scan, and block malicious packages",
   "bin": {
     "safe-skill": "./bin/safeskill.js",
     "safeskill": "./bin/safeskill.js"
   },
-  "scripts": {
-    "postinstall": "node install.js"
-  },
   "files": [
-    "bin/",
-    "install.js",
+    "bin/safeskill.js",
     "README.md",
     "CHANGELOG.md"
   ],
+  "optionalDependencies": {
+    "safe-skill-cli-win32-x64": "1.0.0",
+    "safe-skill-cli-linux-x64": "1.0.0",
+    "safe-skill-cli-darwin-arm64": "1.0.0",
+    "safe-skill-cli-darwin-x64": "1.0.0"
+  },
   "keywords": ["security", "scanner", "proxy", "npm", "malware", "skills"],
   "license": "MIT"
 }

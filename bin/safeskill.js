@@ -6,10 +6,32 @@ const fs = require("fs");
 const { spawnSync } = require("child_process");
 
 const binName = process.platform === "win32" ? "safeskill.exe" : "safeskill";
-const binPath = path.join(__dirname, binName);
+const platformPkg = `safe-skill-cli-${process.platform}-${process.arch}`;
 
-if (!fs.existsSync(binPath)) {
-  console.error(`SafeSkill binary not found at ${binPath}. Run 'node install.js' or rebuild from Go source.`);
+function resolveBinary() {
+  try {
+    return require.resolve(`${platformPkg}/${binName}`);
+  } catch (_) {
+    // Fallback for local source/repo development builds.
+    const localCandidates = [
+      path.join(__dirname, binName),
+      path.join(__dirname, process.platform === "win32" ? "safeskill-win.exe" : `safeskill-${process.platform}`),
+    ];
+    for (const candidate of localCandidates) {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+}
+
+const binPath = resolveBinary();
+if (!binPath) {
+  console.error(
+    `SafeSkill binary not found for ${process.platform}-${process.arch} (expected optionalDependency "${platformPkg}").`
+  );
+  console.error("If you installed with --no-optional, reinstall without --no-optional or build from Go source.");
   process.exit(1);
 }
 
