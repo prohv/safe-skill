@@ -3,7 +3,8 @@
   "version": "0.0.4",
   "description": "Local security gateway for package installs — intercept, scan, and block malicious packages",
   "bin": {
-    "safe-skill": "./bin/safeskill"
+    "safe-skill": "./bin/safeskill.js",
+    "safeskill": "./bin/safeskill.js"
   },
   "scripts": {
     "postinstall": "node install.js"

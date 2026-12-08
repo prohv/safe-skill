@@ -1,6 +1,10 @@
 temp-phase.md
 HANDOFF.md
+SECURITY_AUDIT_REPORT.md
+docs/
 .safeskill/
-safeskill
-safeskill.exe
+/safeskill
+/safeskill.exe
+/bin/safeskill
+/bin/safeskill.exe
 bin/safeskill-*
