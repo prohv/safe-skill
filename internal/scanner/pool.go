@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
@@ -71,12 +72,32 @@ func (p *Pool) RunWithRoot(root string, files []string) []Result {
 
 func (p *Pool) worker(jobs <-chan Job, results chan<- Result, wg *sync.WaitGroup) {
 	defer wg.Done()
+	sniff := make([]byte, binarySniffBytes)
 	for job := range jobs {
-		content, err := os.ReadFile(job.Path)
+		f, err := os.Open(job.Path)
 		if err != nil {
 			results <- Result{Path: job.RelPath, Err: err}
 			continue
 		}
+		n, err := io.ReadFull(f, sniff)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			f.Close()
+			results <- Result{Path: job.RelPath, Err: err}
+			continue
+		}
+		if IsBinaryContent(sniff[:n]) {
+			f.Close()
+			continue
+		}
+		rest, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			results <- Result{Path: job.RelPath, Err: err}
+			continue
+		}
+		content := make([]byte, n+len(rest))
+		copy(content, sniff[:n])
+		copy(content[n:], rest)
 		signals := ScanBytes(job.RelPath, content, p.rules)
 		if len(signals) > 0 {
 			results <- Result{Path: job.RelPath, Signals: signals}

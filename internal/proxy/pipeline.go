@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"path/filepath"
 	"time"
 
 	"safeskill/internal/engine"
@@ -25,10 +26,25 @@ func RunScan(dir string, workers int) (*ScanResult, error) {
 		return nil, err
 	}
 
-	pool := scanner.NewPool(workers, rules.BuiltinRules())
+	builtin := rules.BuiltinRules()
+	pool := scanner.NewPool(workers, builtin)
 	results := pool.RunWithRoot(dir, files)
 	if err := scanner.CollectErrors(results); err != nil {
 		return nil, err
+	}
+	for _, p := range stats.Oversized {
+		rel := p
+		if r, err := filepath.Rel(dir, p); err == nil {
+			rel = r
+		}
+		head, tail, size, err := scanner.ReadHeadTailFile(p)
+		if err != nil {
+			return nil, err
+		}
+		sigs := scanner.ScanOversizedBytes(rel, head, tail, size, builtin)
+		if len(sigs) > 0 {
+			results = append(results, scanner.Result{Path: filepath.ToSlash(rel), Signals: sigs})
+		}
 	}
 	signals, _ := scanner.Aggregate(results)
 	score := engine.Score(signals, nil)

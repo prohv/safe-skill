@@ -47,8 +47,10 @@ func ScanTarballInMemoryWithWeights(body []byte, workers int, ruleWeights map[st
 
 	tr := tar.NewReader(gz)
 	var files []ExtractedFile
+	var extraResults []scanner.Result
 	var totalRead int64
 	var skipped report.SkippedCounts
+	builtin := rules.BuiltinRules()
 
 	for {
 		hdr, err := tr.Next()
@@ -78,12 +80,23 @@ func ScanTarballInMemoryWithWeights(body []byte, workers int, ruleWeights map[st
 			continue
 		}
 
-		if hdr.Size < 0 || hdr.Size > maxExtractSize {
-			skipped.Oversized++
+		if hdr.Size < 0 {
 			continue
 		}
 		if totalRead+hdr.Size > maxTotalExtract {
 			return nil, fmt.Errorf("tarball extracted size exceeds %d byte limit", maxTotalExtract)
+		}
+		if hdr.Size > maxExtractSize {
+			skipped.Oversized++
+			head, tail, err := readTarHeadTail(tr, hdr.Size)
+			if err != nil {
+				return nil, fmt.Errorf("read oversized entry %s: %w", clean, err)
+			}
+			totalRead += hdr.Size
+			if sigs := scanner.ScanOversizedBytes(clean, head, tail, hdr.Size, builtin); len(sigs) > 0 {
+				extraResults = append(extraResults, scanner.Result{Path: filepath.ToSlash(clean), Signals: sigs})
+			}
+			continue
 		}
 
 		content, err := io.ReadAll(io.LimitReader(tr, hdr.Size+1))
@@ -98,7 +111,8 @@ func ScanTarballInMemoryWithWeights(body []byte, workers int, ruleWeights map[st
 		totalRead += int64(len(content))
 	}
 
-	results := scanFilesInParallel(files, workers, rules.BuiltinRules())
+	results := scanFilesInParallel(files, workers, builtin)
+	results = append(results, extraResults...)
 
 	signals, _ := scanner.Aggregate(results)
 	score := engine.Score(signals, ruleWeights)
@@ -148,4 +162,41 @@ func scanFilesInParallel(files []ExtractedFile, workers int, rules []types.Rule)
 		out = append(out, r)
 	}
 	return out
+}
+
+func readTarHeadTail(r io.Reader, size int64) (head, tail []byte, err error) {
+	const chunk = 256 << 10
+	headBuf := make([]byte, chunk)
+	n, err := io.ReadFull(io.LimitReader(r, size), headBuf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, nil, err
+	}
+	head = headBuf[:n]
+	remaining := size - int64(n)
+	if remaining <= 0 {
+		return head, nil, nil
+	}
+	if scanner.IsBinaryContent(head) {
+		if _, err := io.CopyN(io.Discard, r, remaining); err != nil {
+			return head, nil, err
+		}
+		return head, nil, nil
+	}
+	if remaining <= chunk {
+		tailBuf := make([]byte, remaining)
+		tn, err := io.ReadFull(r, tailBuf)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return head, nil, err
+		}
+		return head, tailBuf[:tn], nil
+	}
+	if _, err := io.CopyN(io.Discard, r, remaining-chunk); err != nil {
+		return head, nil, err
+	}
+	tailBuf := make([]byte, chunk)
+	tn, err := io.ReadFull(r, tailBuf)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return head, nil, err
+	}
+	return head, tailBuf[:tn], nil
 }

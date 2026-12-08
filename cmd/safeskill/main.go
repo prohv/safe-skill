@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"time"
 
 	"safeskill/internal/api"
@@ -73,11 +74,26 @@ func runScan(args []string) {
 		os.Exit(1)
 	}
 
-	pool := scanner.NewPool(*workers, rules.BuiltinRules())
+	builtin := rules.BuiltinRules()
+	pool := scanner.NewPool(*workers, builtin)
 	results := pool.RunWithRoot(path, files)
 	if err := scanner.CollectErrors(results); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
+	}
+	for _, p := range stats.Oversized {
+		rel := p
+		if r, err := filepath.Rel(path, p); err == nil {
+			rel = r
+		}
+		head, tail, size, err := scanner.ReadHeadTailFile(p)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		if sigs := scanner.ScanOversizedBytes(rel, head, tail, size, builtin); len(sigs) > 0 {
+			results = append(results, scanner.Result{Path: filepath.ToSlash(rel), Signals: sigs})
+		}
 	}
 	signals, _ := scanner.Aggregate(results)
 	score := engine.Score(signals, nil)

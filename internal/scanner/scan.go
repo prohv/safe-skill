@@ -31,6 +31,10 @@ func ScanBytes(relPath string, content []byte, ruleList []types.Rule) []types.Si
 		return nil
 	}
 
+	if IsBinaryContent(content) {
+		return nil
+	}
+
 	codeContent := content
 	switch ext {
 	case ".js", ".mjs", ".cjs", ".ts", ".tsx":

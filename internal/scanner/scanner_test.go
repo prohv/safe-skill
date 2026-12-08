@@ -143,6 +143,18 @@ func TestScanBytesAndAggregate_ForensicLocationsAndCounts(t *testing.T) {
 	}
 }
 
+func TestIsBinaryContent_SkipsNullFiles(t *testing.T) {
+	dir := t.TempDir()
+	binFile := filepath.Join(dir, "evil.js")
+	os.WriteFile(binFile, []byte("eval('x')\x00binarydata"), 0644)
+
+	pool := NewPool(1, rules.BuiltinRules())
+	results := pool.RunWithRoot(dir, []string{binFile})
+	if len(results) != 0 {
+		t.Errorf("expected binary-sniffed file to be skipped, got %+v", results)
+	}
+}
+
 func BenchmarkWalk(b *testing.B) {
 	root := filepath.Join("..", "..", "testdata", "suspicious-pkg")
 	for i := 0; i < b.N; i++ {

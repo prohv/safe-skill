@@ -29,9 +29,10 @@ const defaultMaxSize = 1 << 20
 
 // WalkStats records files skipped or errored during directory traversal.
 type WalkStats struct {
-	SymlinksSkipped  int `json:"symlinks_skipped,omitempty"`
-	OversizedSkipped int `json:"oversized_skipped,omitempty"`
-	ErrorCount       int `json:"error_count,omitempty"`
+	SymlinksSkipped  int      `json:"symlinks_skipped,omitempty"`
+	OversizedSkipped int      `json:"oversized_skipped,omitempty"`
+	ErrorCount       int      `json:"error_count,omitempty"`
+	Oversized        []string `json:"-"`
 }
 
 func Walk(root string) ([]string, error) {
@@ -71,6 +72,7 @@ func WalkDetailed(root string, maxSize int64) ([]string, WalkStats, error) {
 		}
 		if info.Size() > maxSize {
 			stats.OversizedSkipped++
+			stats.Oversized = append(stats.Oversized, path)
 			return nil
 		}
 		files = append(files, path)
